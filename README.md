@@ -127,6 +127,7 @@ Copy `backend/.env.example` to `.env` in each backend and
 | `COOKIE_SECURE`      | Backend  | `true` behind HTTPS (ngrok / production)       |
 | `SESSION_COOKIE_NAME`| Backend  | Cookie name (`gdg_ctf`)                        |
 | `VITE_API_BASE`      | Frontend | API prefix (`/api` or `/lab/api`)              |
+| `VITE_PANEL_ORIGIN`  | Frontend (lab only) | Panel origin for split-port dev redirects; empty = same origin |
 
 Generate strong secrets, for example:
 
@@ -139,8 +140,9 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 - No CORS middleware: both apps are same-origin behind Caddy.
 - `gdg_ctf` JWT cookie: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when
   `COOKIE_SECURE=true`, 7-day expiry, HS256 with pinned algorithms.
-- Double-submit CSRF: readable `csrf_token` cookie + `X-CSRF-Token` header on
-  every mutation; signup/signin are exempt but rate-limited.
+- Session-bound CSRF: readable `csrf_token` cookie + `X-CSRF-Token` header on
+  every mutation. The token is an HMAC of the JWT `jti` under `JWT_SECRET`, so
+  it is useless with another session; signup/signin are exempt but rate-limited.
 - Passwords: bcrypt (default work factor), 8–72 bytes, never logged.
 - Rate limits: signin 10/min per IP and per identifier; signup 5/min per IP.
 - Auth/API responses send `Cache-Control: no-store`.

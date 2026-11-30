@@ -92,14 +92,33 @@ Production environment (both apps):
 Each app loads `backend/.env` when present; real process environment variables
 take precedence. Never commit `.env` — only `.env.example`.
 
+## Split-port frontend development
+
+The lab has no signin page: `RequireAuth` sends anonymous visitors to the
+panel's `/signin`. Behind Caddy both apps share one origin, so the redirect is
+same-origin. When running the two Vite dev servers on separate ports, set the
+panel origin in `lab/frontend/.env`:
+
+```dotenv
+VITE_PANEL_ORIGIN=http://localhost:5000
+```
+
+Leave `VITE_PANEL_ORIGIN` empty for Caddy/preview/production. Vite inlines the
+value at dev-server start/build time, so restart Vite after changing it. This
+variable only affects the redirect target; cookies still require the panel and
+lab to share one origin in production.
+
 ## Auth cookie scope
 
 - The panel is the only auth authority (signup/signin/signout).
 - `gdg_ctf` is an HttpOnly HS256 JWT cookie with `Path=/`, `SameSite=Lax`, and
   `Secure` when `COOKIE_SECURE=true`. Because it is scoped to `/`, the browser
   sends it to `/lab/api/*` on the same origin.
-- `csrf_token` is a readable (non-HttpOnly) double-submit cookie, also
-  `Path=/`; every mutating request must send `X-CSRF-Token`.
+- `csrf_token` is a readable (non-HttpOnly) cookie, also `Path=/`. Its value is
+  `hex(hmac_sha256(JWT_SECRET, "csrf:" + jti))[:32]`, bound to the `jti` of the
+  current JWT. Every mutating request must send `X-CSRF-Token`; the app rejects
+  a missing/invalid session with 401 and a missing/mismatched token (header or
+  cookie) with 403.
 - Rate limits are in-memory and therefore per Waitress process. Run a single
   process per app (as above) for the event, or introduce shared storage before
   scaling out.

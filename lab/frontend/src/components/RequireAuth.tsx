@@ -2,20 +2,23 @@ import { useEffect, type ReactNode } from 'react'
 
 import { useAuth } from '../stores/auth'
 
-const PANEL_SIGNIN_URL = '/signin'
-
 /**
  * The lab has no signin screen. Unauthenticated visitors are sent to the
- * panel's signin page with a full-page navigation (the panel is the auth
- * authority and both apps share one origin behind Caddy).
+ * panel's signin page with a full-page navigation.
+ *
+ * Behind Caddy both apps share one origin, so VITE_PANEL_ORIGIN stays empty.
+ * In split-port development the panel runs on another origin (default
+ * http://localhost:5000); set VITE_PANEL_ORIGIN there.
  */
+const PANEL_ORIGIN = import.meta.env.VITE_PANEL_ORIGIN || ''
+
 export function RequireAuth({ children }: { children: ReactNode }) {
   const user = useAuth((state) => state.user)
   const loading = useAuth((state) => state.loading)
 
   useEffect(() => {
     if (!loading && !user) {
-      window.location.href = PANEL_SIGNIN_URL
+      window.location.href = `${PANEL_ORIGIN}/signin`
     }
   }, [loading, user])
 

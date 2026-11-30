@@ -2,25 +2,33 @@
 
 The lab never queries the panel database and never issues tokens. It trusts
 only an HS256 JWT signed with the shared ``JWT_SECRET`` (same value as the
-panel), and reads identity from its claims.
+panel), reads identity from its claims, and derives the session-bound CSRF
+token from the JWT's ``jti`` claim.
 """
 
 from __future__ import annotations
 
-import secrets
+import hashlib
+import hmac
+import re
 from typing import Any
 
 import jwt
 from flask import Request, Response, request
 
 JWT_ALGORITHM = "HS256"
+# 16 random bytes rendered as lowercase hex (uuid4().hex on the panel).
+JTI_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 
 CSRF_COOKIE_NAME = "csrf_token"
 CSRF_HEADER_NAME = "X-CSRF-Token"
-CSRF_TOKEN_BYTES = 32
+CSRF_TOKEN_CHARS = 32
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # No authentication routes exist on the lab, so nothing is exempt.
 CSRF_EXEMPT_ENDPOINTS: frozenset[str] = frozenset()
+
+# Set once at application startup from the shared JWT_SECRET.
+_csrf_secret: bytes | None = None
 
 
 class TokenError(Exception):
@@ -37,7 +45,7 @@ def decode_access_token(token: str | None, secret: str | None) -> dict[str, Any]
             secret,
             algorithms=[JWT_ALGORITHM],
             options={
-                "require": ["sub", "username", "iat", "exp"],
+                "require": ["sub", "username", "iat", "exp", "jti"],
                 "verify_exp": True,
                 "verify_iat": True,
                 "verify_signature": True,
@@ -52,17 +60,30 @@ def decode_access_token(token: str | None, secret: str | None) -> dict[str, Any]
     username = claims.get("username")
     if not isinstance(username, str) or not username or len(username) > 20:
         raise TokenError("invalid username")
+    jti = claims.get("jti")
+    # Tokens minted before Phase 1.1 carry no jti and are deliberately rejected.
+    if not isinstance(jti, str) or not JTI_PATTERN.fullmatch(jti):
+        raise TokenError("invalid jti")
     return claims
-
-
-def new_csrf_token() -> str:
-    return secrets.token_hex(CSRF_TOKEN_BYTES)
 
 
 def set_csrf_cookie(response: Response, token: str, *, secure: bool) -> None:
     response.set_cookie(
         CSRF_COOKIE_NAME,
         token,
+        path="/",
+        httponly=False,
+        samesite="Lax",
+        secure=secure,
+    )
+
+
+def clear_csrf_cookie(response: Response, *, secure: bool) -> None:
+    response.set_cookie(
+        CSRF_COOKIE_NAME,
+        "",
+        max_age=0,
+        expires=0,
         path="/",
         httponly=False,
         samesite="Lax",
@@ -78,21 +99,71 @@ def response_sets_cookie(response: Response, name: str) -> bool:
     return False
 
 
-def csrf_token_valid(http_request: Request | None = None) -> bool:
-    req = http_request or request
-    cookie = req.cookies.get(CSRF_COOKIE_NAME)
-    header = req.headers.get(CSRF_HEADER_NAME)
-    if not cookie or not header:
+def configure_csrf_secret(secret: str) -> None:
+    """Bind CSRF derivation to the shared JWT secret at app startup."""
+    if not secret:
+        raise RuntimeError("CSRF secret must be a non-empty JWT_SECRET")
+    global _csrf_secret
+    _csrf_secret = secret.encode("utf-8")
+
+
+def csrf_token_for(jti: str) -> str:
+    """Derive the CSRF token for a session from its JWT ``jti``."""
+    if _csrf_secret is None:
+        raise RuntimeError("configure_csrf_secret() must run before issuing CSRF tokens")
+    digest = hmac.new(
+        _csrf_secret, f"csrf:{jti}".encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+    return digest[:CSRF_TOKEN_CHARS]
+
+
+def verify_csrf(
+    header_value: str | None,
+    jti: str | None,
+    http_request: Request | None = None,
+) -> bool:
+    """Check the header and readable cookie against the session-derived token.
+
+    The lab stays stateless: ``jti`` comes from the verified JWT claims only.
+    """
+    if not header_value or not isinstance(jti, str) or not jti:
         return False
-    return secrets.compare_digest(cookie, header)
+    try:
+        expected = csrf_token_for(jti)
+    except RuntimeError:
+        return False
+    req = http_request or request
+    cookie_value = req.cookies.get(CSRF_COOKIE_NAME)
+    if not cookie_value:
+        return False
+    # compare_digest(str, str) raises on non-ASCII; compare bytes instead so a
+    # malformed header is a clean 403 rather than a 500.
+    header_ok = hmac.compare_digest(
+        header_value.encode("utf-8", "replace"), expected.encode("ascii")
+    )
+    cookie_ok = hmac.compare_digest(
+        cookie_value.encode("utf-8", "replace"), expected.encode("ascii")
+    )
+    return header_ok and cookie_ok
 
 
 def bootstrap_csrf_cookie(
-    response: Response, http_request: Request | None = None, *, secure: bool
+    response: Response,
+    claims: dict[str, Any] | None,
+    http_request: Request | None = None,
+    *,
+    secure: bool,
 ) -> None:
-    req = http_request or request
-    if CSRF_COOKIE_NAME in req.cookies:
+    """Keep the readable CSRF cookie in sync with the current JWT session."""
+    if not claims:
+        return
+    jti = claims.get("jti")
+    if not isinstance(jti, str) or not jti:
         return
     if response_sets_cookie(response, CSRF_COOKIE_NAME):
         return
-    set_csrf_cookie(response, new_csrf_token(), secure=secure)
+    req = http_request or request
+    expected = csrf_token_for(jti)
+    if req.cookies.get(CSRF_COOKIE_NAME) == expected:
+        return
+    set_csrf_cookie(response, expected, secure=secure)

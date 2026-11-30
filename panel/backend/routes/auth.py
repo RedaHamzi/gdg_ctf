@@ -2,7 +2,7 @@
 
 All routes live under ``/api/auth``. Signup/signin are CSRF-exempt (no session
 exists yet) but rate-limited; every other mutating route is protected by the
-global double-submit middleware in ``app.py``.
+global session-bound CSRF middleware in ``app.py``.
 """
 
 from __future__ import annotations
@@ -21,10 +21,11 @@ from security import (
     TokenError,
     burn_password_check,
     clear_auth_cookie,
+    clear_csrf_cookie,
     create_access_token,
+    csrf_token_for,
     decode_access_token,
     hash_password,
-    new_csrf_token,
     normalize_email,
     normalize_username,
     set_auth_cookie,
@@ -71,10 +72,12 @@ def _login_response(user: User, status: int) -> Response:
         max_age=expires_days * 86400,
         secure=bool(config["COOKIE_SECURE"]),
     )
-    # Always rotate the CSRF token on successful authentication.
+    # The CSRF token is derived from the freshly issued session's jti, so it
+    # cannot be replayed with another user's JWT.
+    claims = decode_access_token(token, config.get("JWT_SECRET"))
     set_csrf_cookie(
         response,
-        new_csrf_token(),
+        csrf_token_for(claims["jti"]),
         secure=bool(config["COOKIE_SECURE"]),
     )
     return response
@@ -184,6 +187,7 @@ def signout() -> Response:
         name=str(config["AUTH_COOKIE_NAME"]),
         secure=bool(config["COOKIE_SECURE"]),
     )
+    clear_csrf_cookie(response, secure=bool(config["COOKIE_SECURE"]))
     return response
 
 

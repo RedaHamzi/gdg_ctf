@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 from flask_limiter.errors import RateLimitExceeded
 from werkzeug.exceptions import HTTPException, NotFound
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -15,9 +16,13 @@ from routes.auth import auth_bp
 from routes.health import health_bp
 from security import (
     CSRF_EXEMPT_ENDPOINTS,
+    CSRF_HEADER_NAME,
     SAFE_METHODS,
+    TokenError,
     bootstrap_csrf_cookie,
-    csrf_token_valid,
+    configure_csrf_secret,
+    decode_access_token,
+    verify_csrf,
 )
 
 API_ERROR_CODES = {
@@ -35,16 +40,33 @@ def _is_api_path(path: str, api_prefix: str) -> bool:
     return path == api_prefix or path.startswith(f"{api_prefix}/")
 
 
+def _request_claims(app: Flask) -> dict[str, Any] | None:
+    """Return verified JWT claims for the current request, or None."""
+    token = request.cookies.get(str(app.config["AUTH_COOKIE_NAME"]))
+    try:
+        return decode_access_token(token, app.config.get("JWT_SECRET"))
+    except TokenError:
+        return None
+
+
 def _register_request_protection(app: Flask) -> None:
-    """Security headers, CSRF bootstrap, CSRF enforcement, no-store for APIs."""
+    """Security headers, CSRF sync, CSRF enforcement, no-store for APIs."""
 
     @app.before_request
     def enforce_csrf():
+        # Cache the verified claims so after_request can sync the CSRF cookie
+        # without decoding the JWT a second time.
+        g.auth_claims = _request_claims(app)
+
         if request.method in SAFE_METHODS:
             return None
         if request.endpoint in CSRF_EXEMPT_ENDPOINTS:
             return None
-        if not csrf_token_valid():
+        if g.auth_claims is None:
+            return jsonify(error="unauthorized"), 401
+        if not verify_csrf(
+            request.headers.get(CSRF_HEADER_NAME), g.auth_claims.get("jti")
+        ):
             return jsonify(error="csrf"), 403
         return None
 
@@ -61,7 +83,9 @@ def _register_request_protection(app: Flask) -> None:
             response.headers["Cache-Control"] = "no-store"
 
         bootstrap_csrf_cookie(
-            response, secure=bool(app.config["COOKIE_SECURE"])
+            response,
+            getattr(g, "auth_claims", None),
+            secure=bool(app.config["COOKIE_SECURE"]),
         )
         return response
 
@@ -138,6 +162,7 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     validate_config(app)
+    configure_csrf_secret(str(app.config["JWT_SECRET"]))
 
     db.init_app(app)
     limiter.init_app(app)
