@@ -53,6 +53,7 @@ Use a reserved domain if available:
 
 - `COOKIE_SECURE=true` must be set for both backends when serving over ngrok
   HTTPS, otherwise browsers will drop the session cookie on `https://`.
+  Production now **refuses to boot** with `COOKIE_SECURE=false`.
 - Caddy listens on plain HTTP `:8080`; ngrok terminates TLS. Do not expose
   `:5000`/`:5001` publicly.
 - Caddy adds baseline security headers. CSP is deliberately left to the hard
@@ -61,3 +62,48 @@ Use a reserved domain if available:
   `127.0.0.1`. Check `/healthz` on the backend port first.
 - `admin off` disables the Caddy admin API; use `caddy validate --config
   infra\Caddyfile` (or `caddy fmt`) instead of the live API.
+
+## Production WSGI (Waitress)
+
+`flask run` is development-only. Both backends ship Waitress:
+
+```powershell
+# panel (from panel\backend)
+.\venv\Scripts\waitress-serve.exe --listen=127.0.0.1:5000 app:app
+
+# lab (from lab\backend)
+.\venv\Scripts\waitress-serve.exe --listen=127.0.0.1:5001 app:app
+```
+
+`python -m waitress --listen=127.0.0.1:5000 app:app` is equivalent.
+
+Production environment (both apps):
+
+- `FLASK_ENV=production`
+- `COOKIE_SECURE=true` (required; the app refuses to start otherwise)
+- `FLASK_SECRET_KEY`, `JWT_SECRET`, `FLAG_SECRET` set to strong random values
+- `JWT_SECRET` **must be identical** on panel and lab: the lab verifies
+  panel-issued JWTs locally and never queries the panel database
+- `JWT_EXPIRES_DAYS=7` (panel issues, lab honours `exp`)
+- `DATABASE_URL=sqlite:///./app.db` (relative SQLite paths are anchored to each
+  backend directory, so the files are `panel/backend/app.db` and
+  `lab/backend/app.db`)
+
+Each app loads `backend/.env` when present; real process environment variables
+take precedence. Never commit `.env` — only `.env.example`.
+
+## Auth cookie scope
+
+- The panel is the only auth authority (signup/signin/signout).
+- `gdg_ctf` is an HttpOnly HS256 JWT cookie with `Path=/`, `SameSite=Lax`, and
+  `Secure` when `COOKIE_SECURE=true`. Because it is scoped to `/`, the browser
+  sends it to `/lab/api/*` on the same origin.
+- `csrf_token` is a readable (non-HttpOnly) double-submit cookie, also
+  `Path=/`; every mutating request must send `X-CSRF-Token`.
+- Rate limits are in-memory and therefore per Waitress process. Run a single
+  process per app (as above) for the event, or introduce shared storage before
+  scaling out.
+- Both backends apply `ProxyFix` for exactly one trusted hop (Caddy), so
+  `X-Forwarded-For` supplies the real client IP for rate limiting. Keep
+  `:5000`/`:5001` bound to loopback; if they become directly reachable, clients
+  could spoof their IP.

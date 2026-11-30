@@ -4,8 +4,10 @@ Internal CTF platform for a GDG Algiers club event. One repository, two
 independently deployed applications (panel + lab), a Playwright admin bot, and
 a Caddy edge proxy exposing a single public origin through ngrok.
 
-> **Phase 0 — Scaffold.** No authentication, database models, or challenges are
-> implemented yet. This repository currently provides the runnable shell only.
+> **Phase 1 — Auth + DB.** JWT authentication (panel-issued, lab-verified),
+> bcrypt password hashing, CSRF protection, rate limiting, and the users /
+> submissions / solves schema are implemented. Challenges, flag submission,
+> scoring, lab challenges, and the admin bot remain for later phases.
 
 ## Architecture
 
@@ -25,8 +27,8 @@ a Caddy edge proxy exposing a single public origin through ngrok.
 - `infra/` — Caddy config, ngrok launcher, operational notes.
 
 Both frontends are React + Vite + TypeScript + Tailwind CSS + Zustand.
-Both backends are Flask + SQLAlchemy (SQLite), with JWT-in-HttpOnly-cookie auth
-planned for a later phase.
+Both backends are Flask + SQLAlchemy (SQLite). The panel issues an HS256 JWT in
+an HttpOnly cookie; the lab verifies it locally with the shared `JWT_SECRET`.
 
 ## Ports
 
@@ -118,7 +120,8 @@ Copy `backend/.env.example` to `.env` in each backend and
 | -------------------- | -------- | ---------------------------------------------- |
 | `FLASK_ENV`          | Backend  | `development` or `production`                  |
 | `FLASK_SECRET_KEY`   | Backend  | Flask session signing key                      |
-| `JWT_SECRET`         | Backend  | JWT signing key (auth phase)                   |
+| `JWT_SECRET`         | Backend  | JWT signing key (shared by panel + lab)        |
+| `JWT_EXPIRES_DAYS`   | Backend  | JWT lifetime in days (default `7`)             |
 | `FLAG_SECRET`        | Backend  | HMAC key for generated flags                   |
 | `DATABASE_URL`       | Backend  | SQLAlchemy URL (SQLite by default)             |
 | `COOKIE_SECURE`      | Backend  | `true` behind HTTPS (ngrok / production)       |
@@ -134,10 +137,14 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 ## Security baseline
 
 - No CORS middleware: both apps are same-origin behind Caddy.
-- Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when
-  `COOKIE_SECURE=true`.
-- CSRF token helpers are stubbed; enforcement lands with auth.
-- Rate limiting (`Flask-Limiter`) is installed but not configured.
+- `gdg_ctf` JWT cookie: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when
+  `COOKIE_SECURE=true`, 7-day expiry, HS256 with pinned algorithms.
+- Double-submit CSRF: readable `csrf_token` cookie + `X-CSRF-Token` header on
+  every mutation; signup/signin are exempt but rate-limited.
+- Passwords: bcrypt (default work factor), 8–72 bytes, never logged.
+- Rate limits: signin 10/min per IP and per identifier; signup 5/min per IP.
+- Auth/API responses send `Cache-Control: no-store`.
+- Production refuses to start without real secrets or with `COOKIE_SECURE=false`.
 - CSP is intentionally not set yet; the hard challenge requires a deliberate
   policy (and bypass) in a later phase.
 - No secrets or `.env` files are committed.
@@ -145,4 +152,4 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 ## Phase status
 
 See `../code_description.md` for the full project description and phase plan.
-Phase 0 (scaffold) is complete; Phases 1–8 are pending.
+Phase 1 (auth + database) is complete; Phases 2–8 are pending.

@@ -1,43 +1,105 @@
-"""GDG Algiers CTF — lab backend application factory (Phase 0).
+"""GDG Algiers CTF — lab backend application factory.
 
-The lab is mounted under /lab by Caddy; its SPA catch-all, assets, and future
-API routes all live below that prefix.
+The lab is mounted under /lab by Caddy; its SPA catch-all, assets, and API
+routes all live below that prefix. Auth is stateless: the lab only verifies
+panel-issued JWTs with the shared JWT_SECRET and never touches the panel DB.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, redirect, send_from_directory
-from werkzeug.exceptions import NotFound
+from flask import Flask, Response, jsonify, redirect, request, send_from_directory
+from flask_limiter.errors import RateLimitExceeded
+from werkzeug.exceptions import HTTPException, NotFound
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config, validate_config
-from extensions import db
+from extensions import db, limiter
+from routes.auth import auth_bp
 from routes.health import health_bp
+from security import (
+    CSRF_EXEMPT_ENDPOINTS,
+    SAFE_METHODS,
+    bootstrap_csrf_cookie,
+    csrf_token_valid,
+)
+
+API_ERROR_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    500: "internal_server_error",
+}
 
 
 class LabConfig(Config):
     """Lab-specific configuration: everything is served under /lab."""
 
     SPA_URL_PREFIX = "/lab"
+    API_URL_PREFIX = "/lab/api"
 
 
-def _register_security_headers(app: Flask) -> None:
+def _is_api_path(path: str, api_prefix: str) -> bool:
+    return path == api_prefix or path.startswith(f"{api_prefix}/")
+
+
+def _register_request_protection(app: Flask) -> None:
+    @app.before_request
+    def enforce_csrf():
+        if request.method in SAFE_METHODS:
+            return None
+        if request.endpoint in CSRF_EXEMPT_ENDPOINTS:
+            return None
+        if not csrf_token_valid():
+            return jsonify(error="csrf"), 403
+        return None
+
     @app.after_request
-    def add_security_headers(response: Response) -> Response:
+    def finalize_response(response: Response) -> Response:
         # CSP is intentionally omitted until the hard XSS challenge defines it.
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+
+        api_prefix = app.config["API_URL_PREFIX"]
+        if _is_api_path(request.path, api_prefix):
+            response.headers["Cache-Control"] = "no-store"
+
+        bootstrap_csrf_cookie(
+            response, secure=bool(app.config["COOKIE_SECURE"])
+        )
         return response
 
 
-def _register_spa_routes(app: Flask, prefix: str) -> None:
-    """Serve the built SPA, falling back to index.html for client routes.
+def _register_error_handlers(app: Flask) -> None:
+    api_prefix = app.config["API_URL_PREFIX"]
 
-    With prefix "/lab", all routes live under /lab; with "" they live at root.
-    API namespaces are excluded from the fallback so unknown API calls stay 404.
-    """
+    @app.errorhandler(RateLimitExceeded)
+    def handle_rate_limited(error: RateLimitExceeded):
+        retry_after = 60
+        try:
+            retry_after = int(error.limit.limit.get_expiry())
+        except Exception:  # pragma: no cover - defensive fallback
+            retry_after = 60
+        response = jsonify(error="rate_limited", retry_after=retry_after)
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+
+    @app.errorhandler(HTTPException)
+    def handle_http_error(error: HTTPException):
+        if _is_api_path(request.path, api_prefix):
+            code = API_ERROR_CODES.get(error.code or 500, "error")
+            return jsonify(error=code), error.code or 500
+        return error
+
+
+def _register_spa_routes(app: Flask, prefix: str) -> None:
+    """Serve the built SPA, falling back to index.html for client routes."""
     dist_dir = Path(app.config["SPA_DIST_DIR"])
     normalized = prefix.rstrip("/")
     route_base = f"{normalized}/"
@@ -64,7 +126,6 @@ def _register_spa_routes(app: Flask, prefix: str) -> None:
             try:
                 return send_from_directory(dist_dir, path)
             except NotFound:
-                # Missing asset files should 404; extensionless paths are SPA routes.
                 if requested.suffix:
                     raise
 
@@ -75,13 +136,25 @@ def create_app(config_object: type[Config] = LabConfig) -> Flask:
     app = Flask(__name__)
     app.config.from_object(config_object)
 
+    # Caddy is the single trusted hop (see infra/README.md).
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
     validate_config(app)
 
     db.init_app(app)
-    app.register_blueprint(health_bp)
+    limiter.init_app(app)
 
-    _register_security_headers(app)
+    app.register_blueprint(health_bp)
+    app.register_blueprint(auth_bp)
+
+    _register_request_protection(app)
+    _register_error_handlers(app)
     _register_spa_routes(app, app.config["SPA_URL_PREFIX"])
+
+    if not app.config["IS_PRODUCTION"]:
+        # No lab tables exist yet; create_all is a safe no-op until Phase 5.
+        with app.app_context():
+            db.create_all()
 
     @app.get("/")
     def root_redirect() -> Response:

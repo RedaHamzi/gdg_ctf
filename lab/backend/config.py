@@ -10,7 +10,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 BASE_DIR = Path(__file__).resolve().parent
+
+# Load backend/.env when present. ``override=False`` keeps real process
+# environment variables authoritative (important for containers and Waitress).
+load_dotenv(BASE_DIR / ".env", override=False)
 
 _DEV_SECRET = "dev-only-insecure-change-me"  # noqa: S105 - development fallback only
 
@@ -28,9 +34,33 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _env_int(name: str, default: int, *, minimum: int = 1) -> int:
+    raw = _env(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value >= minimum else default
+
+
 def _env_path(name: str, default: Path) -> Path:
     raw = _env(name)
     return Path(raw).expanduser().resolve() if raw else default.resolve()
+
+
+def _database_uri() -> str:
+    """Resolve SQLite URLs relative to the backend directory."""
+    raw = _env("DATABASE_URL")
+    if not raw:
+        return f"sqlite:///{(BASE_DIR / 'app.db').as_posix()}"
+    if raw.startswith("sqlite:///") and not raw.startswith("sqlite:////"):
+        path = Path(raw[len("sqlite:///") :])
+        if not path.is_absolute():
+            path = (BASE_DIR / path).resolve()
+        return "sqlite:///" + path.as_posix()
+    return raw
 
 
 class Config:
@@ -44,9 +74,15 @@ class Config:
     JWT_SECRET = _env("JWT_SECRET", None if IS_PRODUCTION else _DEV_SECRET)
     FLAG_SECRET = _env("FLAG_SECRET", None if IS_PRODUCTION else _DEV_SECRET)
 
-    SQLALCHEMY_DATABASE_URI = _env("DATABASE_URL", "sqlite:///./app.db")
+    SQLALCHEMY_DATABASE_URI = _database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+
+    # The lab never issues tokens; it verifies panel-issued JWTs with the same
+    # JWT_SECRET read from the environment.
+    JWT_ALGORITHM = "HS256"
+    JWT_EXPIRES_DAYS = _env_int("JWT_EXPIRES_DAYS", 7)
+    AUTH_COOKIE_NAME = "gdg_ctf"
 
     # Secure cookie baseline. HTTPS deployments must set COOKIE_SECURE=true.
     SESSION_COOKIE_NAME = _env("SESSION_COOKIE_NAME", "gdg_ctf")
@@ -56,6 +92,10 @@ class Config:
     REMEMBER_COOKIE_HTTPONLY = True
     REMEMBER_COOKIE_SAMESITE = "Lax"
     REMEMBER_COOKIE_SECURE = SESSION_COOKIE_SECURE
+    COOKIE_SECURE = _env_bool("COOKIE_SECURE", False)
+
+    # JSON error surface. Lab overrides to "/lab/api".
+    API_URL_PREFIX = "/api"
 
     # Built React app served by the Flask catch-all. Can be overridden in prod.
     SPA_DIST_DIR = str(_env_path("SPA_DIST_DIR", BASE_DIR.parent / "frontend" / "dist"))
@@ -77,10 +117,14 @@ def validate_config(app) -> None:
                 "Refusing to start in production without required secrets: "
                 + ", ".join(missing)
             )
-        if not app.config["SESSION_COOKIE_SECURE"]:
-            app.logger.warning(
-                "COOKIE_SECURE is false in production; session cookies will be "
-                "sent over plain HTTP. Set COOKIE_SECURE=true behind ngrok HTTPS."
+        if app.config["JWT_SECRET"] == _DEV_SECRET:
+            raise RuntimeError(
+                "Refusing to start in production with the development JWT_SECRET."
+            )
+        if not app.config["COOKIE_SECURE"]:
+            raise RuntimeError(
+                "Refusing to start in production with COOKIE_SECURE=false. "
+                "Set COOKIE_SECURE=true behind ngrok HTTPS."
             )
     else:
         if app.config.get("SECRET_KEY") == _DEV_SECRET:
