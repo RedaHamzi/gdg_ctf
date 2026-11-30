@@ -8,6 +8,10 @@ const dots = ['bg-google-blue', 'bg-google-red', 'bg-google-yellow', 'bg-google-
 const navLink =
   'rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-google-blue/40'
 
+// Empty behind Caddy/preview/production (same origin); set to the lab origin
+// in split-port development, mirroring the lab's VITE_PANEL_ORIGIN pattern.
+const LAB_ORIGIN = import.meta.env.VITE_LAB_ORIGIN || ''
+
 export interface TopNavProps {
   app: string
 }
@@ -46,7 +50,7 @@ export function TopNav({ app }: TopNavProps) {
           <Link to="/leaderboard" className={navLink}>
             Leaderboard
           </Link>
-          <Button size="sm" onClick={() => window.location.assign('/lab/')}>
+          <Button size="sm" onClick={() => window.location.assign(LAB_ORIGIN + '/lab/')}>
             Go to Lab →
           </Button>
 

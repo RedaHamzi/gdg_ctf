@@ -4,6 +4,9 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { useAuth } from '../stores/auth'
 
+// Empty behind Caddy/preview/production (same origin); set in split-port dev.
+const LAB_ORIGIN = import.meta.env.VITE_LAB_ORIGIN || ''
+
 export default function Dashboard() {
   const user = useAuth((state) => state.user)
   const navigate = useNavigate()
@@ -34,7 +37,7 @@ export default function Dashboard() {
             </p>
           </div>
           <div>
-            <Button onClick={() => window.location.assign('/lab/')}>Open lab</Button>
+            <Button onClick={() => window.location.assign(LAB_ORIGIN + '/lab/')}>Open lab</Button>
           </div>
         </Card>
 

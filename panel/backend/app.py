@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from routes.auth import auth_bp
 from routes.challenges import challenges_bp
 from routes.health import health_bp
 from seed import register_cli
+from selfcheck import register_selfcheck_cli
 from security import (
     CSRF_EXEMPT_ENDPOINTS,
     CSRF_HEADER_NAME,
@@ -36,6 +38,23 @@ API_ERROR_CODES = {
     409: "conflict",
     500: "internal_server_error",
 }
+
+
+FLAG_SECRET_MIN_LENGTH = 24
+
+
+def _validate_flag_secret(app: Flask) -> None:
+    """Fail closed unless FLAG_SECRET is present and long enough."""
+    secret = app.config.get("FLAG_SECRET")
+    if not isinstance(secret, str) or len(secret) < FLAG_SECRET_MIN_LENGTH:
+        raise RuntimeError(
+            "FLAG_SECRET must be at least 24 chars; panel and lab must share "
+            "the same value"
+        )
+    app.logger.info(
+        "FLAG_SECRET loaded (len=%d). Ensure panel and lab share the same value.",
+        len(secret),
+    )
 
 
 def _is_api_path(path: str, api_prefix: str) -> bool:
@@ -158,11 +177,15 @@ def _register_spa_routes(app: Flask, prefix: str) -> None:
 def create_app(config_object: type[Config] = Config) -> Flask:
     app = Flask(__name__)
     app.config.from_object(config_object)
+    # Surface startup diagnostics and the submission audit trail (no secrets or
+    # raw flags are logged).
+    app.logger.setLevel(logging.INFO)
 
     # Caddy is the single trusted hop: use its X-Forwarded-* headers so
     # per-IP rate limits see the real client. Backends must stay loopback-only.
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
+    _validate_flag_secret(app)
     validate_config(app)
     configure_csrf_secret(str(app.config["JWT_SECRET"]))
 
@@ -174,6 +197,7 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(challenges_bp)
     register_cli(app)
+    register_selfcheck_cli(app)
 
     _register_request_protection(app)
     _register_error_handlers(app)

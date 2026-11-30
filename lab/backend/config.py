@@ -72,7 +72,9 @@ class Config:
     # Never ship real defaults in production: validate_config() enforces this.
     SECRET_KEY = _env("FLASK_SECRET_KEY", None if IS_PRODUCTION else _DEV_SECRET)
     JWT_SECRET = _env("JWT_SECRET", None if IS_PRODUCTION else _DEV_SECRET)
-    FLAG_SECRET = _env("FLAG_SECRET", None if IS_PRODUCTION else _DEV_SECRET)
+    # No development fallback: a missing flag key must fail closed in every
+    # environment. Panel and lab must share the same value.
+    FLAG_SECRET = _env("FLAG_SECRET", None)
 
     SQLALCHEMY_DATABASE_URI = _database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False

@@ -1,3 +1,4 @@
+# Copy is player-facing. Do not name the vulnerability class (cookies, localStorage, DOM clobbering, race condition, CSP, XSS) in description or hint.
 """Idempotent challenge seed data for the panel.
 
 ``flask seed-challenges`` upserts these rows by ``slug``. Re-running the
@@ -19,15 +20,12 @@ CHALLENGES: list[dict[str, object]] = [
         "category": "easy",
         "points": 5,
         "order_index": 1,
-        "description": "Something tasty is hidden in your browser.",
+        "description": "Your session is sweeter than you think. Take a bite and see.",
         "what_to_know": (
-            "Cookies are small data values set by the server. Check DevTools → "
-            "Application → Cookies. Values may be encoded."
+            "Sessions are tracked in your browser. Every request carries proof of "
+            "who you are. Where do you keep that proof?"
         ),
-        "hint": (
-            "Not every cookie value is readable. Try decoding any base64-looking "
-            "string."
-        ),
+        "hint": "Not everything stored looks readable. Some strings just need the right decoder.",
     },
     {
         "slug": "hidden-in-plain-sight",
@@ -35,14 +33,12 @@ CHALLENGES: list[dict[str, object]] = [
         "category": "easy",
         "points": 5,
         "order_index": 2,
-        "description": "Some elements on the page are not what they seem.",
+        "description": "The page shows you what it wants you to see. What is it not showing you?",
         "what_to_know": (
-            "Inspect the page source. Look for elements hidden with CSS or HTML "
-            "comments."
+            "A rendered page is not the same as its source. Browsers will happily "
+            "draw things you never notice."
         ),
-        "hint": (
-            "Right-click → Inspect. Select-all and see what isn't rendered."
-        ),
+        "hint": "What you see is a filtered version. Look at what is there but not drawn.",
     },
     {
         "slug": "storage-hunt",
@@ -50,12 +46,15 @@ CHALLENGES: list[dict[str, object]] = [
         "category": "easy",
         "points": 5,
         "order_index": 3,
-        "description": "Not everything is saved on the server.",
+        "description": "Some memories don't live on the server. They stay with you.",
         "what_to_know": (
-            "`localStorage` is browser-side persistent storage. DevTools → "
-            "Application → Local Storage."
+            "Browsers store more than cookies. Some storage survives reloads and "
+            "lives entirely on the client."
         ),
-        "hint": "Look for suspicious keys. The value might be encoded.",
+        "hint": (
+            "Keys are cheap to hide. Values are what matter. Check what the app "
+            "remembers about you."
+        ),
     },
     {
         "slug": "dom-clobber",
@@ -63,12 +62,15 @@ CHALLENGES: list[dict[str, object]] = [
         "category": "medium",
         "points": 15,
         "order_index": 4,
-        "description": "Bend the DOM to your will.",
+        "description": "The page trusts its own reflection. Make it see something that isn't there.",
         "what_to_know": (
-            "DOM clobbering lets injected HTML shadow JS globals via id/name "
-            "attributes. The lab page's JS reads `window.config.isAdmin`."
+            "Web apps often read configuration from the DOM. What happens when "
+            "user input and page config share the same namespace?"
         ),
-        "hint": 'Inject an element with id="config" and name="isAdmin".',
+        "hint": (
+            "Names matter in the DOM. Two things can share one. Look at what the "
+            "page reads before it decides."
+        ),
     },
     {
         "slug": "race-upload",
@@ -76,14 +78,14 @@ CHALLENGES: list[dict[str, object]] = [
         "category": "medium",
         "points": 15,
         "order_index": 5,
-        "description": "Sometimes two requests are better than one.",
+        "description": "The uploader promises you only so many chances. Promises are just words.",
         "what_to_know": (
-            "Race conditions occur when a check is separated from the effect. "
-            "Parallel requests can overwhelm a quota check."
+            "Any system that checks a limit and then enforces it has two steps. "
+            "Two steps means a gap."
         ),
         "hint": (
-            "Use Burp Intruder or a threaded Python script to fire 30 parallel "
-            "uploads."
+            "Sequential requests respect the limit. Requests that arrive together "
+            "might not agree on the count."
         ),
     },
     {
@@ -92,14 +94,17 @@ CHALLENGES: list[dict[str, object]] = [
         "category": "hard",
         "points": 40,
         "order_index": 6,
-        "description": "An admin is watching. Impress them.",
+        "description": (
+            "An admin reviews every reported post. Whatever you leave in your post, "
+            "they will see — but only if you can get past the walls first."
+        ),
         "what_to_know": (
-            "CSP limits scripts, but allowlisted CDNs host JSONP endpoints that "
-            "bypass it. The admin bot visits reported posts with a flag cookie."
+            "Modern pages defend against injected scripts. The defense is a "
+            "policy, and policies have edges."
         ),
         "hint": (
-            "Examine the CSP header. Find a JSONP endpoint on the whitelisted "
-            "CDN. Report your post to trigger the bot."
+            "Read the security policy the server sends. Not every allowed source is "
+            "as safe as it looks. When the walls are up, borrow the walls' own tools."
         ),
     },
 ]
@@ -132,6 +137,8 @@ def _validate_seed() -> None:
 def seed_challenges() -> int:
     """Upsert every seeded challenge by slug; return the number of rows."""
     _validate_seed()
+    # Upsert keyed on the immutable slug, never the database id: re-seeding
+    # refreshes copy in place, so solves/submissions keep their challenge_id.
     for item in CHALLENGES:
         existing = db.session.execute(
             select(Challenge).where(Challenge.slug == item["slug"])

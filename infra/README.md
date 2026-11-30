@@ -110,22 +110,72 @@ Production environment (both apps):
 Each app loads `backend/.env` when present; real process environment variables
 take precedence. Never commit `.env` — only `.env.example`.
 
+## Secrets
+
+| Variable | Requirement | Purpose |
+| --- | --- | --- |
+| `JWT_SECRET` | **Must be identical** across panel and lab. | Signs panel-issued JWTs; the lab verifies them locally. Also keys the session-bound CSRF token. |
+| `FLAG_SECRET` | **Must be identical** across panel and lab. | HMAC key for per-user flag derivation. If it differs, the two apps compute different flags. |
+| `FLASK_SECRET_KEY` | Per-app; **may differ** between panel and lab. | Flask session signing key. |
+
+Common failure mode: swapping `FLAG_SECRET` and `FLASK_SECRET_KEY` between the
+two apps. Both boot successfully, but flags diverge silently. Run
+`flask flag-selfcheck` on both apps before the event (see below).
+
+Every app fails closed at startup if `FLAG_SECRET` is missing or shorter than
+24 characters, and logs `FLAG_SECRET loaded (len=NN)` without printing the
+value.
+
+## Verifying flag parity
+
+The diagnostic command prints, for each challenge slug, the user id and the
+first six hex characters of the derived flag body — never the full flag or the
+secret. The panel uses the first user in its database; the lab takes an explicit
+user id because it has no users table.
+
+```powershell
+# panel (from panel\backend)
+.\venv\Scripts\flask.exe flag-selfcheck
+
+# lab (from lab\backend)
+.\venv\Scripts\flask.exe flag-selfcheck --user-id 1
+```
+
+Run the lab command with the same user id the panel printed. When both apps
+share `FLAG_SECRET`, the six prefixes match exactly.
+
 ## Split-port frontend development
 
 The lab has no signin page: `RequireAuth` sends anonymous visitors to the
 panel's `/signin`. Behind Caddy both apps share one origin, so the redirect is
-same-origin. When running the two Vite dev servers on separate ports, set the
-panel origin in `lab/frontend/.env`:
+same-origin. Each frontend also needs to know the other app's origin when the
+two Vite dev servers run on separate ports:
+
+| Mode | panel `.env` | lab `.env` |
+| --- | --- | --- |
+| Caddy same-origin (production & normal dev) | leave both empty | leave both empty |
+| Split-port dev (Vite :5173 + :5174 + Flask :5000 + :5001) | `VITE_LAB_ORIGIN=http://localhost:5001` | `VITE_PANEL_ORIGIN=http://localhost:5000` |
 
 ```dotenv
+# panel/frontend/.env
+VITE_LAB_ORIGIN=http://localhost:5001
+
+# lab/frontend/.env
 VITE_PANEL_ORIGIN=http://localhost:5000
 ```
 
-Leave `VITE_PANEL_ORIGIN` empty for Caddy/preview/production. Vite inlines the
-value at dev-server start/build time, so restart Vite after changing it. The
-variable controls both the anonymous signin redirect and the lab nav's
-`Go to Submit →` link; cookies still require the panel and lab to share one
-origin in production.
+The Flask ports above serve the built SPAs; for the lab's `Go to Submit →` to
+leave :5001, the lab dist must itself be built with
+`VITE_PANEL_ORIGIN=http://localhost:5000`. To navigate between the Vite dev
+servers instead, use `VITE_LAB_ORIGIN=http://localhost:5174` and
+`VITE_PANEL_ORIGIN=http://localhost:5173`; the link code is origin-agnostic.
+
+Leave both variables empty for Caddy/preview/production. Vite inlines the
+values at dev-server start/build time, so restart Vite after changing them.
+`VITE_LAB_ORIGIN` controls the panel nav's `Go to Lab →` link;
+`VITE_PANEL_ORIGIN` controls the lab's anonymous signin redirect and the lab
+nav's `Go to Submit →` link. Cookies still require the panel and lab to share
+one origin in production.
 
 ## Auth cookie scope
 
