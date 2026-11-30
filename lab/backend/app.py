@@ -20,6 +20,8 @@ from config import Config, validate_config
 from extensions import db, limiter
 from routes.auth import auth_bp
 from routes.health import health_bp
+from routes.social import social_bp
+from routes.uploads import uploads_bp
 from selfcheck import register_selfcheck_cli
 from security import (
     CSRF_EXEMPT_ENDPOINTS,
@@ -39,6 +41,9 @@ API_ERROR_CODES = {
     404: "not_found",
     405: "method_not_allowed",
     409: "conflict",
+    413: "payload_too_large",
+    415: "unsupported_media_type",
+    429: "rate_limited",
     500: "internal_server_error",
 }
 
@@ -48,6 +53,9 @@ class LabConfig(Config):
 
     SPA_URL_PREFIX = "/lab"
     API_URL_PREFIX = "/lab/api"
+    # Hard ceiling for multipart requests; the route enforces the real 2 MB cap
+    # on the file itself so multipart overhead never rejects a valid upload.
+    MAX_CONTENT_LENGTH = 3 * 1024 * 1024
 
 
 FLAG_SECRET_MIN_LENGTH = 24
@@ -191,14 +199,20 @@ def create_app(config_object: type[Config] = LabConfig) -> Flask:
 
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(social_bp)
+    app.register_blueprint(uploads_bp)
     register_selfcheck_cli(app)
+
+    # The lab owns its upload directory; it is gitignored and safe to recreate.
+    Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
 
     _register_request_protection(app)
     _register_error_handlers(app)
     _register_spa_routes(app, app.config["SPA_URL_PREFIX"])
 
     if not app.config["IS_PRODUCTION"]:
-        # No lab tables exist yet; create_all is a safe no-op until Phase 5.
+        # Development-only bootstrap: the lab schema has no migration history
+        # yet. Pre-event reset is "delete lab/backend/app.db and restart".
         with app.app_context():
             db.create_all()
 

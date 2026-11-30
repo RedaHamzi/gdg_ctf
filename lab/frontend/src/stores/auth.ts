@@ -1,6 +1,9 @@
 import { create } from 'zustand'
 
 import { ApiError, apiFetch, errorMessage } from '../lib/api'
+import { usePostDetail } from './postDetail'
+import { usePosts } from './posts'
+import { useProfile } from './profile'
 
 export interface User {
   id: number
@@ -13,6 +16,7 @@ interface AuthState {
   error: string | null
   initialized: boolean
   fetchMe: () => Promise<void>
+  signout: () => void
   clear: () => void
 }
 
@@ -47,8 +51,23 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
   },
 
+  // The panel owns authentication, so a lab sign-out cannot revoke the JWT.
+  // It clears every user-scoped store and the local session view; the HttpOnly
+  // cookie itself stays until the participant signs out on the panel.
+  signout: () => {
+    resetLabUserStores()
+    set({ user: null, loading: false, error: null, initialized: false })
+  },
+
   clear: () => set({ user: null, loading: false, error: null }),
 }))
+
+/** Clear every lab store that holds data belonging to the signed-in user. */
+export function resetLabUserStores(): void {
+  usePosts.getState().reset()
+  usePostDetail.getState().reset()
+  useProfile.getState().reset()
+}
 
 /** Backwards-compatible alias from the Phase 0 scaffold. */
 export const useAuthStore = useAuth

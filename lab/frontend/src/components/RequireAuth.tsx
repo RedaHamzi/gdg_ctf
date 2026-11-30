@@ -7,8 +7,8 @@ import { useAuth } from '../stores/auth'
  * panel's signin page with a full-page navigation.
  *
  * Behind Caddy both apps share one origin, so VITE_PANEL_ORIGIN stays empty.
- * In split-port development the panel runs on another origin (default
- * http://localhost:5000); set VITE_PANEL_ORIGIN there.
+ * In split-port development the panel's Vite server runs on another origin
+ * (http://localhost:5173); set VITE_PANEL_ORIGIN there.
  */
 const PANEL_ORIGIN = import.meta.env.VITE_PANEL_ORIGIN || ''
 

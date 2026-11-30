@@ -14,6 +14,11 @@ export default defineConfig({
         target: 'http://127.0.0.1:5001',
         changeOrigin: false,
       },
+      // Uploaded avatars are served by Flask, not by Vite's SPA fallback.
+      '/lab/uploads': {
+        target: 'http://127.0.0.1:5001',
+        changeOrigin: false,
+      },
     },
   },
   preview: {

@@ -4,10 +4,11 @@ Internal CTF platform for a GDG Algiers club event. One repository, two
 independently deployed applications (panel + lab), a Playwright admin bot, and
 a Caddy edge proxy exposing a single public origin through ngrok.
 
-> **Phase 2 — Submission + scoring + leaderboard.** On top of the Phase 1
-> auth/DB foundation, the panel now has a challenge catalogue, per-user HMAC
-> flags, submission audit trail, solves, progress, and a leaderboard. The lab
-> challenges and admin bot remain for later phases.
+> **Phase 3 — Social app shell + nav parity.** The lab now has an
+> authenticated community feed, post detail with comments, reporting, profiles,
+> and a hardened avatar upload with per-user credits. Panel and lab share a
+> consistent top navigation. The vulnerable challenges and admin bot remain for
+> later phases.
 
 ## Architecture
 
@@ -154,10 +155,10 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 ## Phase status
 
 See `../code_description.md` for the full project description and phase plan.
-Phase 1 (auth + database) and Phase 2 (submission + scoring + leaderboard) are
-complete; the lab challenges and admin bot are pending.
+Phases 1–3 are complete; the vulnerable lab challenges (easy/medium/hard) and
+the admin bot are pending.
 
-After pulling Phase 2, initialise the panel database with migrations and seed
+After pulling Phase 3, initialise the panel database with migrations and seed
 the challenge catalogue:
 
 ```powershell
@@ -165,3 +166,7 @@ cd panel\backend
 .\venv\Scripts\flask.exe db upgrade
 .\venv\Scripts\flask.exe seed-challenges
 ```
+
+The lab schema has no migration history yet: its tables are created on boot in
+development. Reset lab data by stopping the lab, deleting `lab/backend/app.db`,
+and restarting; uploaded files live in the gitignored `lab/backend/uploads/`.

@@ -65,7 +65,32 @@ Remove-Item app.db -Force
 `flask seed-challenges` upserts by `slug`, so re-running it never creates
 duplicates. Production must always run `flask db upgrade`; `db.create_all()` is
 a development bootstrap only and is skipped as soon as `migrations/` exists.
-The lab backend has no tables or migrations in this phase.
+The lab backend now has its own SQLite schema (posts, comments, reports,
+avatar uploads, upload credits). It has **no migration history** yet: in
+development the tables are created with `db.create_all()` on boot. Delete
+`lab\backend\app.db` and restart to reset the lab. See below.
+
+## Lab app data and uploads (Phase 3)
+
+The lab deliberately has **no users table**: identity comes from JWT claims only,
+and every query stays inside `lab\backend\app.db`.
+
+- Tables are created with `db.create_all()` in development only. There is no
+  migration history for the lab yet, so a schema change means deleting the
+  database.
+- **Pre-event lab reset:** stop the lab backend, delete `lab\backend\app.db`,
+  then restart. Tables are recreated on boot and all posts/comments/reports/
+  uploads metadata are gone.
+- Avatars are stored in `lab\backend\uploads/` (gitignored, created on boot).
+  Names are random (`secrets.token_urlsafe(24)` + a sniffed extension); the
+  client filename is kept only as display metadata.
+- Accepted uploads: PNG, JPEG, GIF, WebP, and UTF-8 text, capped at 2 MB.
+  Acceptance and serving use magic-byte sniffing, never the submitted
+  `Content-Type` or extension. Only images are served `inline`; everything else
+  is an `attachment`, always with `X-Content-Type-Options: nosniff`.
+- Each user starts with 5 upload credits (`upload_credits`). Phase 3 decrements
+  the row atomically; the full reset/race behaviour lands in Phase 5.
+- `/lab/uploads/<filename>` requires a valid JWT, like the rest of the lab.
 
 ## Notes
 
@@ -154,28 +179,29 @@ two Vite dev servers run on separate ports:
 | Mode | panel `.env` | lab `.env` |
 | --- | --- | --- |
 | Caddy same-origin (production & normal dev) | leave both empty | leave both empty |
-| Split-port dev (Vite :5173 + :5174 + Flask :5000 + :5001) | `VITE_LAB_ORIGIN=http://localhost:5001` | `VITE_PANEL_ORIGIN=http://localhost:5000` |
+| Split-port dev (Vite :5173 + :5174) | `VITE_LAB_ORIGIN=http://localhost:5174` | `VITE_PANEL_ORIGIN=http://localhost:5173` |
+
+The split-port row points at the **Vite** servers (:5174 / :5173), because the
+dev workflow opens the Vite origins. If you serve built `dist` bundles through
+Flask instead of Vite, use `:5001` / `:5000` as the origins.
 
 ```dotenv
-# panel/frontend/.env
-VITE_LAB_ORIGIN=http://localhost:5001
+# panel/frontend/.env (split-port)
+VITE_LAB_ORIGIN=http://localhost:5174
 
-# lab/frontend/.env
-VITE_PANEL_ORIGIN=http://localhost:5000
+# lab/frontend/.env (split-port)
+VITE_PANEL_ORIGIN=http://localhost:5173
 ```
 
-The Flask ports above serve the built SPAs; for the lab's `Go to Submit →` to
-leave :5001, the lab dist must itself be built with
-`VITE_PANEL_ORIGIN=http://localhost:5000`. To navigate between the Vite dev
-servers instead, use `VITE_LAB_ORIGIN=http://localhost:5174` and
-`VITE_PANEL_ORIGIN=http://localhost:5173`; the link code is origin-agnostic.
+The link code is origin-agnostic; the only requirement is that each browser
+session can reach the origin named in the variable.
 
 Leave both variables empty for Caddy/preview/production. Vite inlines the
 values at dev-server start/build time, so restart Vite after changing them.
 `VITE_LAB_ORIGIN` controls the panel nav's `Go to Lab →` link;
-`VITE_PANEL_ORIGIN` controls the lab's anonymous signin redirect and the lab
-nav's `Go to Submit →` link. Cookies still require the panel and lab to share
-one origin in production.
+`VITE_PANEL_ORIGIN` controls the lab's anonymous signin redirect, its sign-out
+redirect, and the lab nav's `Go to Submit →` link. Cookies still require the
+panel and lab to share one origin in production.
 
 ## Auth cookie scope
 

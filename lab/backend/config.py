@@ -104,6 +104,9 @@ class Config:
     # Panel uses "", lab overrides to "/lab".
     SPA_URL_PREFIX = ""
 
+    # Lab avatar uploads. Flat directory, gitignored, created on boot.
+    UPLOAD_DIR = str(_env_path("UPLOAD_DIR", BASE_DIR / "uploads"))
+
 
 def validate_config(app) -> None:
     """Fail fast on unsafe production configuration."""
