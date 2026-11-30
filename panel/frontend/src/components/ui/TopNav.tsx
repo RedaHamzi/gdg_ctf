@@ -5,6 +5,9 @@ import { Button } from './Button'
 
 const dots = ['bg-google-blue', 'bg-google-red', 'bg-google-yellow', 'bg-google-green'] as const
 
+const navLink =
+  'rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-google-blue/40'
+
 export interface TopNavProps {
   app: string
 }
@@ -21,7 +24,7 @@ export function TopNav({ app }: TopNavProps) {
 
   return (
     <header className="border-b border-gray-200 bg-white/90 backdrop-blur">
-      <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-4 px-6">
+      <div className="mx-auto flex min-h-16 w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-2">
         <Link
           to="/"
           className="flex items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-google-blue/40 focus-visible:ring-offset-2"
@@ -36,21 +39,19 @@ export function TopNav({ app }: TopNavProps) {
           </span>
         </Link>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          <Link to="/submit" className={navLink}>
+            Submit
+          </Link>
+          <Link to="/leaderboard" className={navLink}>
+            Leaderboard
+          </Link>
+          <Button size="sm" onClick={() => window.location.assign('/lab/')}>
+            Go to Lab →
+          </Button>
+
           {user ? (
             <>
-              <a
-                href="/lab/"
-                className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100"
-              >
-                Lab
-              </a>
-              <Link
-                to="/submit"
-                className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100"
-              >
-                Submit
-              </Link>
               <span className="hidden text-sm text-gray-600 sm:inline">{user.username}</span>
               <Button size="sm" variant="secondary" onClick={handleSignOut}>
                 Sign out
@@ -66,6 +67,7 @@ export function TopNav({ app }: TopNavProps) {
               </Button>
             </>
           )}
+
           <span className="hidden rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-xs font-medium uppercase tracking-wider text-gray-600 md:inline">
             {app}
           </span>

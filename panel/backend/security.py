@@ -17,7 +17,7 @@ from typing import Any
 
 import bcrypt
 import jwt
-from flask import Request, Response, request
+from flask import Request, Response, current_app, request
 
 # Usernames are stored lowercase; the pattern is applied after lowercasing.
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,20}$")
@@ -166,6 +166,36 @@ def decode_access_token(token: str | None, secret: str | None) -> dict[str, Any]
     if not isinstance(jti, str) or not JTI_PATTERN.fullmatch(jti):
         raise TokenError("invalid jti")
     return claims
+
+
+# --------------------------------------------------------------------------- #
+# Flag derivation
+# --------------------------------------------------------------------------- #
+def expected_flag(user_id: int, slug: str) -> str:
+    """Return the expected flag for a (user, challenge slug) pair.
+
+    Formula (documented verbatim in ``code_description.md`` §"Flag formula"):
+
+        GdgAlgiers{hex(hmac_sha256(FLAG_SECRET, f"{user_id}:{slug}"))[:18]}
+
+    ``slug`` is the stable challenge identifier, never the database id. The
+    result is 18 lowercase hex characters wrapped in the event prefix. The lab
+    uses the same helper with the same shared ``FLAG_SECRET``.
+    """
+    secret = current_app.config.get("FLAG_SECRET")
+    if not secret:
+        raise RuntimeError("FLAG_SECRET is not configured")
+    digest = hmac.new(
+        str(secret).encode("utf-8"),
+        f"{int(user_id)}:{slug}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"GdgAlgiers{{{digest[:18]}}}"
+
+
+def hash_flag(submitted: str) -> str:
+    """Return the SHA-256 hex digest stored for a submitted flag."""
+    return hashlib.sha256(submitted.strip().encode("utf-8")).hexdigest()
 
 
 # --------------------------------------------------------------------------- #

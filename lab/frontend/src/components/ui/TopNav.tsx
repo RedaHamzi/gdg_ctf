@@ -1,8 +1,13 @@
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '../../stores/auth'
+import { Button } from './Button'
 
 const dots = ['bg-google-blue', 'bg-google-red', 'bg-google-yellow', 'bg-google-green'] as const
+
+// Empty behind Caddy/preview/production (same origin); set to the panel origin
+// in split-port development, matching the RequireAuth redirect behaviour.
+const PANEL_ORIGIN = import.meta.env.VITE_PANEL_ORIGIN || ''
 
 export interface TopNavProps {
   app: string
@@ -38,6 +43,12 @@ export function TopNav({ app }: TopNavProps) {
               >
                 Back to Panel
               </a>
+              <Button
+                size="sm"
+                onClick={() => window.location.assign(`${PANEL_ORIGIN}/submit`)}
+              >
+                Go to Submit →
+              </Button>
             </>
           ) : (
             <a

@@ -49,6 +49,24 @@ Use a reserved domain if available:
 - No CORS middleware exists. Both frontends call their own origin, so cookies
   remain first-party.
 
+## Pre-event database reset (Phase 2 schema)
+
+Phase 1 data is throwaway development data. Before the event, rebuild the
+panel database from the committed migration history:
+
+```powershell
+cd panel\backend
+Remove-Item app.db -Force
+.\venv\Scripts\flask.exe db upgrade
+.\venv\Scripts\flask.exe seed-challenges
+```
+
+`flask db upgrade` is idempotent (a second run is a no-op), and
+`flask seed-challenges` upserts by `slug`, so re-running it never creates
+duplicates. Production must always run `flask db upgrade`; `db.create_all()` is
+a development bootstrap only and is skipped as soon as `migrations/` exists.
+The lab backend has no tables or migrations in this phase.
+
 ## Notes
 
 - `COOKIE_SECURE=true` must be set for both backends when serving over ngrok
@@ -104,9 +122,10 @@ VITE_PANEL_ORIGIN=http://localhost:5000
 ```
 
 Leave `VITE_PANEL_ORIGIN` empty for Caddy/preview/production. Vite inlines the
-value at dev-server start/build time, so restart Vite after changing it. This
-variable only affects the redirect target; cookies still require the panel and
-lab to share one origin in production.
+value at dev-server start/build time, so restart Vite after changing it. The
+variable controls both the anonymous signin redirect and the lab nav's
+`Go to Submit →` link; cookies still require the panel and lab to share one
+origin in production.
 
 ## Auth cookie scope
 

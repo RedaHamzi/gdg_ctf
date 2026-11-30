@@ -11,9 +11,11 @@ from werkzeug.exceptions import HTTPException, NotFound
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config, validate_config
-from extensions import db, limiter
+from extensions import db, limiter, migrate
 from routes.auth import auth_bp
+from routes.challenges import challenges_bp
 from routes.health import health_bp
+from seed import register_cli
 from security import (
     CSRF_EXEMPT_ENDPOINTS,
     CSRF_HEADER_NAME,
@@ -165,17 +167,23 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     configure_csrf_secret(str(app.config["JWT_SECRET"]))
 
     db.init_app(app)
+    migrate.init_app(app, db)
     limiter.init_app(app)
 
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(challenges_bp)
+    register_cli(app)
 
     _register_request_protection(app)
     _register_error_handlers(app)
     _register_spa_routes(app, app.config["SPA_URL_PREFIX"])
 
-    if not app.config["IS_PRODUCTION"]:
-        # Development convenience only. Production must run real migrations.
+    migrations_dir = Path(app.root_path) / "migrations"
+    if not app.config["IS_PRODUCTION"] and not migrations_dir.is_dir():
+        # Development convenience only, and only before migrations exist. Once
+        # ``migrations/`` is committed every environment uses ``flask db
+        # upgrade`` so create_all() can never race the migration history.
         with app.app_context():
             db.create_all()
 

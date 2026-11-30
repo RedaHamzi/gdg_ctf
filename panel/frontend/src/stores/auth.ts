@@ -1,6 +1,14 @@
 import { create } from 'zustand'
 
 import { ApiError, apiFetch, errorMessage } from '../lib/api'
+import { useChallenges } from './challenges'
+import { useLeaderboard } from './leaderboard'
+
+/** Clear every user-scoped store so a new login never sees the previous user. */
+function resetUserScopedStores() {
+  useChallenges.getState().reset()
+  useLeaderboard.getState().reset()
+}
 
 export interface User {
   id: number
@@ -56,6 +64,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   signin: async (identifier, password) => {
+    resetUserScopedStores()
     set({ loading: true, error: null })
     try {
       const data = await apiFetch<UserResponse>('/auth/signin', {
@@ -70,6 +79,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   signup: async (username, email, password) => {
+    resetUserScopedStores()
     set({ loading: true, error: null })
     try {
       const data = await apiFetch<UserResponse>('/auth/signup', {
@@ -88,11 +98,15 @@ export const useAuth = create<AuthState>((set, get) => ({
       await apiFetch<void>('/auth/signout', { method: 'POST' })
     } finally {
       // Local state is cleared even if the network call failed.
+      resetUserScopedStores()
       set({ user: null, loading: false, error: null })
     }
   },
 
-  clear: () => set({ user: null, loading: false, error: null }),
+  clear: () => {
+    resetUserScopedStores()
+    set({ user: null, loading: false, error: null })
+  },
 
   resetError: () => set({ error: null }),
 }))

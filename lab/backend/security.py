@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 import jwt
-from flask import Request, Response, request
+from flask import Request, Response, current_app, request
 
 JWT_ALGORITHM = "HS256"
 # 16 random bytes rendered as lowercase hex (uuid4().hex on the panel).
@@ -65,6 +65,35 @@ def decode_access_token(token: str | None, secret: str | None) -> dict[str, Any]
     if not isinstance(jti, str) or not JTI_PATTERN.fullmatch(jti):
         raise TokenError("invalid jti")
     return claims
+
+
+# --------------------------------------------------------------------------- #
+# Flag derivation (shared formula with the panel)
+# --------------------------------------------------------------------------- #
+def expected_flag(user_id: int, slug: str) -> str:
+    """Return the expected flag for a (user, challenge slug) pair.
+
+    Formula (documented verbatim in ``code_description.md`` §"Flag formula"):
+
+        GdgAlgiers{hex(hmac_sha256(FLAG_SECRET, f"{user_id}:{slug}"))[:18]}
+
+    ``slug`` is the stable challenge identifier, never the database id. The lab
+    computes the same string as the panel using the shared ``FLAG_SECRET``.
+    """
+    secret = current_app.config.get("FLAG_SECRET")
+    if not secret:
+        raise RuntimeError("FLAG_SECRET is not configured")
+    digest = hmac.new(
+        str(secret).encode("utf-8"),
+        f"{int(user_id)}:{slug}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"GdgAlgiers{{{digest[:18]}}}"
+
+
+def hash_flag(submitted: str) -> str:
+    """Return the SHA-256 hex digest stored for a submitted flag."""
+    return hashlib.sha256(submitted.strip().encode("utf-8")).hexdigest()
 
 
 def set_csrf_cookie(response: Response, token: str, *, secure: bool) -> None:

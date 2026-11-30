@@ -4,6 +4,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { RequireAuth } from './components/RequireAuth'
 import { TopNav } from './components/ui/TopNav'
 import Dashboard from './pages/Dashboard'
+import Leaderboard from './pages/Leaderboard'
 import SignIn from './pages/SignIn'
 import SignUp from './pages/SignUp'
 import Submit from './pages/Submit'
@@ -36,6 +37,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <Submit />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/leaderboard"
+            element={
+              <RequireAuth>
+                <Leaderboard />
               </RequireAuth>
             }
           />

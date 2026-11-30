@@ -4,10 +4,10 @@ Internal CTF platform for a GDG Algiers club event. One repository, two
 independently deployed applications (panel + lab), a Playwright admin bot, and
 a Caddy edge proxy exposing a single public origin through ngrok.
 
-> **Phase 1 — Auth + DB.** JWT authentication (panel-issued, lab-verified),
-> bcrypt password hashing, CSRF protection, rate limiting, and the users /
-> submissions / solves schema are implemented. Challenges, flag submission,
-> scoring, lab challenges, and the admin bot remain for later phases.
+> **Phase 2 — Submission + scoring + leaderboard.** On top of the Phase 1
+> auth/DB foundation, the panel now has a challenge catalogue, per-user HMAC
+> flags, submission audit trail, solves, progress, and a leaderboard. The lab
+> challenges and admin bot remain for later phases.
 
 ## Architecture
 
@@ -154,4 +154,14 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 ## Phase status
 
 See `../code_description.md` for the full project description and phase plan.
-Phase 1 (auth + database) is complete; Phases 2–8 are pending.
+Phase 1 (auth + database) and Phase 2 (submission + scoring + leaderboard) are
+complete; the lab challenges and admin bot are pending.
+
+After pulling Phase 2, initialise the panel database with migrations and seed
+the challenge catalogue:
+
+```powershell
+cd panel\backend
+.\venv\Scripts\flask.exe db upgrade
+.\venv\Scripts\flask.exe seed-challenges
+```

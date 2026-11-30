@@ -20,8 +20,8 @@ export default function Dashboard() {
           Welcome, {user.username}
         </h1>
         <p className="max-w-2xl text-lg leading-relaxed text-gray-600">
-          You are signed in. Challenges and scoring arrive in Phase 2; the lab is
-          ready for the upcoming web exploitation challenges.
+          You are signed in. Browse the challenges, submit flags, and watch the
+          leaderboard update live.
         </p>
       </div>
 
@@ -42,7 +42,7 @@ export default function Dashboard() {
           <div>
             <h2 className="text-base font-semibold text-gray-900">Submit a flag</h2>
             <p className="mt-1 text-sm leading-relaxed text-gray-600">
-              Flag submission and scoring land in Phase 2.
+              Open the challenge list and submit flags for points.
             </p>
           </div>
           <div>
