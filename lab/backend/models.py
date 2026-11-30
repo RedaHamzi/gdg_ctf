@@ -35,6 +35,7 @@ UPLOAD_CREDITS_TOTAL = 5
 TITLE_MAX_LENGTH = 120
 POST_BODY_MAX_LENGTH = 4000
 COMMENT_BODY_MAX_LENGTH = 1000
+PROFILE_BIO_MAX_LENGTH = 500
 
 
 def utcnow() -> datetime:
@@ -191,6 +192,34 @@ class AvatarUpload(Base):
             "size_bytes": self.size_bytes,
             "created_at": isoformat_utc(self.created_at),
         }
+
+
+class ProfileBio(Base):
+    """Free-form profile text for one participant.
+
+    The username is denormalised from verified JWT claims, exactly like post
+    authorship, so the lab can resolve a profile without a users table.
+    """
+
+    __tablename__ = "profile_bios"
+    __table_args__ = (
+        CheckConstraint(
+            f"length(bio) BETWEEN 0 AND {PROFILE_BIO_MAX_LENGTH}",
+            name="ck_profile_bios_length",
+        ),
+    )
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(
+        String(20), nullable=False, unique=True, index=True
+    )
+    bio: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
 
 
 class UploadCredit(Base):

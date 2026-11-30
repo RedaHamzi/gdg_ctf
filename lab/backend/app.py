@@ -23,6 +23,7 @@ from routes.health import health_bp
 from routes.lab_context import lab_context_bp
 from routes.lab_init import lab_init_bp
 from routes.lab_state import lab_state_bp
+from routes.lab_workspace import lab_workspace_bp
 from routes.social import social_bp
 from routes.uploads import uploads_bp
 from selfcheck import register_selfcheck_cli
@@ -205,6 +206,7 @@ def create_app(config_object: type[Config] = LabConfig) -> Flask:
     app.register_blueprint(lab_init_bp)
     app.register_blueprint(lab_state_bp)
     app.register_blueprint(lab_context_bp)
+    app.register_blueprint(lab_workspace_bp)
     app.register_blueprint(social_bp)
     app.register_blueprint(uploads_bp)
     register_selfcheck_cli(app)

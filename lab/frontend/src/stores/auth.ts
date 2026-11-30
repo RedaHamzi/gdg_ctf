@@ -5,7 +5,9 @@ import { bootstrapState, clearState } from '../lib/lab_state'
 import { usePostDetail } from './postDetail'
 import { usePosts } from './posts'
 import { useProfile } from './profile'
+import { useProfileBio } from './profileBio'
 import { useProfileContext } from './profileContext'
+import { useWorkspace } from './workspace'
 
 export interface User {
   id: number
@@ -96,7 +98,9 @@ export function resetLabUserStores(): void {
   usePosts.getState().reset()
   usePostDetail.getState().reset()
   useProfile.getState().reset()
+  useProfileBio.getState().reset()
   useProfileContext.getState().reset()
+  useWorkspace.getState().reset()
   clearState()
 }
 
