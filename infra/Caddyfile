@@ -1,0 +1,35 @@
+# GDG Algiers CTF edge proxy
+#
+# Single public origin (ngrok -> :8080):
+#   /        -> panel  (Flask :5000)
+#   /lab/*   -> lab    (Flask :5001, SPA base /lab/)
+#
+# Same-origin only: no CORS headers are added anywhere.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Normalize the bare lab path before the prefix handler below.
+	redir /lab /lab/ 308
+
+	# The lab keeps its /lab prefix so its SPA assets and API paths resolve
+	# exactly as they do in production builds and in the Vite dev server.
+	handle /lab/* {
+		reverse_proxy 127.0.0.1:5001
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:5000
+	}
+}

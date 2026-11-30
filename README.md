@@ -1,0 +1,148 @@
+# GDG Algiers CTF
+
+Internal CTF platform for a GDG Algiers club event. One repository, two
+independently deployed applications (panel + lab), a Playwright admin bot, and
+a Caddy edge proxy exposing a single public origin through ngrok.
+
+> **Phase 0 — Scaffold.** No authentication, database models, or challenges are
+> implemented yet. This repository currently provides the runnable shell only.
+
+## Architecture
+
+```
+                        ngrok (HTTPS)
+                             │
+                       Caddy :8080
+                        ┌────┴───────────────┐
+             /          │                    │ /lab/*
+                  panel :5000           lab :5001
+             (Flask + React dist)    (Flask + React dist)
+```
+
+- `panel/` — participant-facing app (Flask API on `:5000`, React/Vite on `:5173`).
+- `lab/` — challenge lab (Flask API on `:5001`, React/Vite on `:5174`, Vite base `/lab/`).
+- `bot/` — Playwright admin bot stub (implemented in a later phase).
+- `infra/` — Caddy config, ngrok launcher, operational notes.
+
+Both frontends are React + Vite + TypeScript + Tailwind CSS + Zustand.
+Both backends are Flask + SQLAlchemy (SQLite), with JWT-in-HttpOnly-cookie auth
+planned for a later phase.
+
+## Ports
+
+| Service              | Port | Notes                                  |
+| -------------------- | ---- | -------------------------------------- |
+| Panel frontend (dev) | 5173 | Vite dev server, base `/`              |
+| Lab frontend (dev)   | 5174 | Vite dev server, base `/lab/`          |
+| Panel backend        | 5000 | Flask                                  |
+| Lab backend          | 5001 | Flask                                  |
+| Caddy edge           | 8080 | Single public entrypoint via ngrok     |
+
+## Local development
+
+### Backends
+
+Each backend has its own virtual environment and `requirements.txt`.
+
+```powershell
+cd panel\backend
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env   # then edit secrets
+flask --app app run --port 5000
+```
+
+```powershell
+cd lab\backend
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+flask --app app run --port 5001
+```
+
+Health check: `GET http://localhost:5000/healthz` and
+`GET http://localhost:5001/healthz` return `{"status":"ok"}`.
+
+### Frontends
+
+```powershell
+cd panel\frontend
+npm install
+npm run dev      # http://localhost:5173/
+```
+
+```powershell
+cd lab\frontend
+npm install
+npm run dev      # http://localhost:5174/lab/
+```
+
+Vite proxies the app's API base to its Flask backend, so cookies remain
+same-origin during development.
+
+### Edge proxy
+
+Install Caddy, then:
+
+```powershell
+caddy run --config infra\Caddyfile
+```
+
+- `http://localhost:8080/` → panel
+- `http://localhost:8080/lab/` → lab
+
+Expose it publicly with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File infra\start-ngrok.ps1
+```
+
+### Production build
+
+```powershell
+cd panel\frontend; npm run build
+cd lab\frontend; npm run build
+```
+
+Then run each Flask app with `FLASK_ENV=production` and `COOKIE_SECURE=true`;
+the catch-all route serves `frontend/dist` and falls back to `index.html`.
+
+## Environment
+
+Copy `backend/.env.example` to `.env` in each backend and
+`frontend/.env.example` to `.env` in each frontend. Never commit `.env`.
+
+| Variable             | Scope    | Purpose                                        |
+| -------------------- | -------- | ---------------------------------------------- |
+| `FLASK_ENV`          | Backend  | `development` or `production`                  |
+| `FLASK_SECRET_KEY`   | Backend  | Flask session signing key                      |
+| `JWT_SECRET`         | Backend  | JWT signing key (auth phase)                   |
+| `FLAG_SECRET`        | Backend  | HMAC key for generated flags                   |
+| `DATABASE_URL`       | Backend  | SQLAlchemy URL (SQLite by default)             |
+| `COOKIE_SECURE`      | Backend  | `true` behind HTTPS (ngrok / production)       |
+| `SESSION_COOKIE_NAME`| Backend  | Cookie name (`gdg_ctf`)                        |
+| `VITE_API_BASE`      | Frontend | API prefix (`/api` or `/lab/api`)              |
+
+Generate strong secrets, for example:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+## Security baseline
+
+- No CORS middleware: both apps are same-origin behind Caddy.
+- Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when
+  `COOKIE_SECURE=true`.
+- CSRF token helpers are stubbed; enforcement lands with auth.
+- Rate limiting (`Flask-Limiter`) is installed but not configured.
+- CSP is intentionally not set yet; the hard challenge requires a deliberate
+  policy (and bypass) in a later phase.
+- No secrets or `.env` files are committed.
+
+## Phase status
+
+See `../code_description.md` for the full project description and phase plan.
+Phase 0 (scaffold) is complete; Phases 1–8 are pending.
