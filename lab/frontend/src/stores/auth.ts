@@ -37,6 +37,8 @@ export const useAuth = create<AuthState>((set, get) => ({
       // Stateless: the lab verifies the panel-issued JWT itself.
       const data = await apiFetch<UserResponse>('/auth/me')
       set({ user: data.user, loading: false, error: null })
+      // Refresh the per-session client preference without blocking boot.
+      void apiFetch<void>('/lab/init', { method: 'POST' }).catch(() => {})
     } catch (error) {
       const expected = error instanceof ApiError && error.status === 401
       if (get().user) {
