@@ -1,9 +1,11 @@
 import { create } from 'zustand'
 
 import { ApiError, apiFetch, errorMessage } from '../lib/api'
+import { bootstrapState, clearState } from '../lib/lab_state'
 import { usePostDetail } from './postDetail'
 import { usePosts } from './posts'
 import { useProfile } from './profile'
+import { useProfileContext } from './profileContext'
 
 export interface User {
   id: number
@@ -16,6 +18,7 @@ interface AuthState {
   error: string | null
   initialized: boolean
   fetchMe: () => Promise<void>
+  revalidate: () => Promise<void>
   signout: () => void
   clear: () => void
 }
@@ -23,6 +26,8 @@ interface AuthState {
 interface UserResponse {
   user: User
 }
+
+let revalidating = false
 
 export const useAuth = create<AuthState>((set, get) => ({
   user: null,
@@ -39,17 +44,39 @@ export const useAuth = create<AuthState>((set, get) => ({
       set({ user: data.user, loading: false, error: null })
       // Refresh the per-session client preference without blocking boot.
       void apiFetch<void>('/lab/init', { method: 'POST' }).catch(() => {})
+      // Copy the short-lived editor preference before the cookie expires.
+      void bootstrapState()
     } catch (error) {
       const expected = error instanceof ApiError && error.status === 401
       if (get().user) {
         set({ loading: false })
         return
       }
+      // No session: discard any preference left behind by a previous account.
+      if (expected) resetLabUserStores()
       set({
         user: null,
         loading: false,
         error: expected ? null : errorMessage(error),
       })
+    }
+  },
+
+  // Re-check the shared session when a background tab becomes active again.
+  // The panel is the auth authority, so its sign-out must clear this app too.
+  revalidate: async () => {
+    if (!get().initialized || revalidating) return
+    revalidating = true
+    try {
+      const data = await apiFetch<UserResponse>('/auth/me')
+      set({ user: data.user, loading: false, error: null })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        resetLabUserStores()
+        set({ user: null, loading: false, error: null })
+      }
+    } finally {
+      revalidating = false
     }
   },
 
@@ -69,6 +96,8 @@ export function resetLabUserStores(): void {
   usePosts.getState().reset()
   usePostDetail.getState().reset()
   useProfile.getState().reset()
+  useProfileContext.getState().reset()
+  clearState()
 }
 
 /** Backwards-compatible alias from the Phase 0 scaffold. */

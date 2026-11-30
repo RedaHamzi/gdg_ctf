@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
+import { UserContextCache } from '../components/UserContextCache'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { errorMessage } from '../lib/api'
 import { timeAgo } from '../lib/time'
 import { useAuth } from '../stores/auth'
 import { useProfile } from '../stores/profile'
+import { useProfileContext } from '../stores/profileContext'
 
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 
@@ -28,6 +30,9 @@ export default function Profile() {
   const error = useProfile((state) => state.error)
   const fetchProfile = useProfile((state) => state.fetch)
   const uploadAvatar = useProfile((state) => state.upload)
+  const context = useProfileContext((state) => state.context)
+  const fetchContext = useProfileContext((state) => state.fetch)
+  const resetContext = useProfileContext((state) => state.reset)
 
   const target = routeUsername ?? user?.username ?? ''
   const isSelf = Boolean(profile?.is_self)
@@ -45,6 +50,15 @@ export default function Profile() {
     if (fileInput.current) fileInput.current.value = ''
     if (target) void fetchProfile(target)
   }, [fetchProfile, target])
+
+  useEffect(() => {
+    // Context belongs to the signed-in participant, never to a visited profile.
+    if (!user || target.toLowerCase() !== user.username) {
+      resetContext()
+      return
+    }
+    void fetchContext()
+  }, [fetchContext, resetContext, target, user])
 
   function handleFileChange(selected: File | null) {
     setNotice(null)
@@ -82,6 +96,7 @@ export default function Profile() {
 
   return (
     <section className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-12">
+      {isSelf && context && <UserContextCache traceId={context.trace_id} />}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-google-blue">

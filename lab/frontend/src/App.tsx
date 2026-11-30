@@ -10,10 +10,25 @@ import { useAuth } from './stores/auth'
 
 export default function App() {
   const fetchMe = useAuth((state) => state.fetchMe)
+  const revalidate = useAuth((state) => state.revalidate)
 
   useEffect(() => {
     void fetchMe()
   }, [fetchMe])
+
+  // The panel owns authentication. When a background tab wakes up, confirm the
+  // shared session is still valid and clear user-scoped state if it is not.
+  useEffect(() => {
+    function checkSession() {
+      if (document.visibilityState === 'visible') void revalidate()
+    }
+    document.addEventListener('visibilitychange', checkSession)
+    window.addEventListener('focus', checkSession)
+    return () => {
+      document.removeEventListener('visibilitychange', checkSession)
+      window.removeEventListener('focus', checkSession)
+    }
+  }, [revalidate])
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50">
