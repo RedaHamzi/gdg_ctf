@@ -8,6 +8,7 @@ panel-issued JWTs with the shared JWT_SECRET and never touches the panel DB.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,12 +18,16 @@ from werkzeug.exceptions import HTTPException, NotFound
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config, validate_config
+from csp import register_csp
 from extensions import db, limiter
 from routes.auth import auth_bp
 from routes.health import health_bp
+from routes.lab_bot import lab_bot_bp
+from routes.lab_cdn import lab_cdn_bp
 from routes.lab_context import lab_context_bp
 from routes.lab_experimental import lab_experimental_bp
 from routes.lab_init import lab_init_bp
+from routes.lab_reports import lab_reports_bp
 from routes.lab_state import lab_state_bp
 from routes.lab_workspace import lab_workspace_bp
 from routes.social import social_bp
@@ -64,6 +69,33 @@ class LabConfig(Config):
 
 
 FLAG_SECRET_MIN_LENGTH = 24
+
+# Access logs must never carry a beacon payload: strip the query string of the
+# telemetry path before the development server writes the request line.
+_BEACON_QUERY = re.compile(r"(/_cdn/log)\?\S*")
+
+
+class _BeaconQueryFilter(logging.Filter):
+    """Redact telemetry query strings from access-log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:  # pragma: no cover - defensive
+            return True
+        if "/_cdn/log?" not in message:
+            return True
+        record.msg = _BEACON_QUERY.sub(r"\1", message)
+        record.args = ()
+        return True
+
+
+def _install_access_log_redaction() -> None:
+    """Attach the filter once to the loggers that print request lines."""
+    for name in ("werkzeug", "waitress"):
+        logger = logging.getLogger(name)
+        if not any(isinstance(item, _BeaconQueryFilter) for item in logger.filters):
+            logger.addFilter(_BeaconQueryFilter())
 
 
 def _validate_flag_secret(app: Flask) -> None:
@@ -112,7 +144,6 @@ def _register_request_protection(app: Flask) -> None:
 
     @app.after_request
     def finalize_response(response: Response) -> Response:
-        # CSP is intentionally omitted until the hard XSS challenge defines it.
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -211,12 +242,17 @@ def create_app(config_object: type[Config] = LabConfig) -> Flask:
     app.register_blueprint(social_bp)
     app.register_blueprint(uploads_bp)
     app.register_blueprint(lab_experimental_bp)
+    app.register_blueprint(lab_cdn_bp)
+    app.register_blueprint(lab_reports_bp)
+    app.register_blueprint(lab_bot_bp)
     register_selfcheck_cli(app)
 
     # The lab owns its upload directory; it is gitignored and safe to recreate.
     Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
 
     _register_request_protection(app)
+    register_csp(app)
+    _install_access_log_redaction()
     _register_error_handlers(app)
     _register_spa_routes(app, app.config["SPA_URL_PREFIX"])
 

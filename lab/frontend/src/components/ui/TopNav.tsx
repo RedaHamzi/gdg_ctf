@@ -60,6 +60,12 @@ export function TopNav({ app }: TopNavProps) {
           >
             Profile
           </NavLink>
+          <NavLink
+            to="/logs"
+            className={({ isActive }) => cn(navLink, isActive && activeLink)}
+          >
+            Logs
+          </NavLink>
 
           {user ? (
             <>

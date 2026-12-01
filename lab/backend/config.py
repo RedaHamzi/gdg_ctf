@@ -107,6 +107,15 @@ class Config:
     # Lab avatar uploads. Flat directory, gitignored, created on boot.
     UPLOAD_DIR = str(_env_path("UPLOAD_DIR", BASE_DIR / "uploads"))
 
+    # Public origin of the widget host. It must stay a *different* origin from
+    # the app so the browser's source policy is meaningful; event deployments
+    # override it with the public name. Validated in csp.register_csp().
+    CDN_ORIGIN = _env("CDN_ORIGIN", "http://cdn.localhost:8080")
+
+    # Shared secret for the out-of-process review worker. Empty disables the
+    # internal namespace entirely (every request is answered as 404).
+    BOT_SECRET = _env("BOT_SECRET", None)
+
 
 def validate_config(app) -> None:
     """Fail fast on unsafe production configuration."""
@@ -125,6 +134,12 @@ def validate_config(app) -> None:
         if app.config["JWT_SECRET"] == _DEV_SECRET:
             raise RuntimeError(
                 "Refusing to start in production with the development JWT_SECRET."
+            )
+        bot_secret = app.config.get("BOT_SECRET")
+        if not isinstance(bot_secret, str) or len(bot_secret) < 32:
+            raise RuntimeError(
+                "Refusing to start in production without a 32+ char BOT_SECRET "
+                "shared with the review worker."
             )
         if not app.config["COOKIE_SECURE"]:
             raise RuntimeError(

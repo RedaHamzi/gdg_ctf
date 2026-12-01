@@ -2,12 +2,14 @@ import { create } from 'zustand'
 
 import { ApiError, apiFetch, errorMessage } from '../lib/api'
 import { bootstrapState, clearState } from '../lib/lab_state'
+import { useCdnLogs } from './cdnLogs'
 import { useExperimentalUploads } from './experimentalUploads'
 import { usePostDetail } from './postDetail'
 import { usePosts } from './posts'
 import { useProfile } from './profile'
 import { useProfileBio } from './profileBio'
 import { useProfileContext } from './profileContext'
+import { useReports } from './reports'
 import { useWorkspace } from './workspace'
 
 export interface User {
@@ -102,6 +104,8 @@ export function resetLabUserStores(): void {
   useProfileBio.getState().reset()
   useProfileContext.getState().reset()
   useExperimentalUploads.getState().reset()
+  useReports.getState().reset()
+  useCdnLogs.getState().reset()
   useWorkspace.getState().reset()
   clearState()
 }

@@ -4,6 +4,9 @@
 #   /        -> panel  (Flask :5000)
 #   /lab/*   -> lab    (Flask :5001, SPA base /lab/)
 #
+# Second origin: cdn.localhost:8080 serves only /_cdn/* from the lab. Keeping
+# widget code on its own host lets the app declare a real source allowlist.
+#
 # Same-origin only: no CORS headers are added anywhere.
 {
 	admin off
@@ -31,5 +34,22 @@
 
 	handle {
 		reverse_proxy 127.0.0.1:5000
+	}
+}
+
+http://cdn.localhost:8080 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	handle /_cdn/* {
+		reverse_proxy 127.0.0.1:5001
+	}
+
+	handle {
+		respond 404
 	}
 }

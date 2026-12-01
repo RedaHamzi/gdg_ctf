@@ -24,8 +24,11 @@ CSRF_COOKIE_NAME = "csrf_token"
 CSRF_HEADER_NAME = "X-CSRF-Token"
 CSRF_TOKEN_CHARS = 32
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-# No authentication routes exist on the lab, so nothing is exempt.
-CSRF_EXEMPT_ENDPOINTS: frozenset[str] = frozenset()
+# The lab has no auth routes. The internal worker namespace authenticates with
+# its own shared secret and never presents a participant session.
+CSRF_EXEMPT_ENDPOINTS: frozenset[str] = frozenset(
+    {"lab_bot.next_visit", "lab_bot.visit_result"}
+)
 
 # Set once at application startup from the shared JWT_SECRET.
 _csrf_secret: bytes | None = None

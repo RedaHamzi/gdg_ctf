@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
+import { ReportDialog } from '../components/ReportDialog'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
-import { apiFetch, errorMessage } from '../lib/api'
+import { errorMessage } from '../lib/api'
 import { timeAgo } from '../lib/time'
 import { useAuth } from '../stores/auth'
 import { usePostDetail } from '../stores/postDetail'
@@ -26,17 +27,14 @@ export default function PostDetail() {
   const [body, setBody] = useState('')
   const [posting, setPosting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
-  const [reported, setReported] = useState(false)
-  const [reporting, setReporting] = useState(false)
-  const [reportError, setReportError] = useState<string | null>(null)
+  const [reportOpen, setReportOpen] = useState(false)
 
   useEffect(() => {
     // Local form/report state belongs to one post; reset it when the route id
-    // changes so a previous post's "Reported" badge or draft cannot leak over.
+    // changes so a previous draft or open dialog cannot leak over.
     setBody('')
     setFormError(null)
-    setReported(false)
-    setReportError(null)
+    setReportOpen(false)
     if (validId) void fetchPost(postId)
   }, [fetchPost, postId, validId])
 
@@ -55,20 +53,6 @@ export default function PostDetail() {
       setFormError(errorMessage(commentError))
     } finally {
       setPosting(false)
-    }
-  }
-
-  async function handleReport() {
-    if (reporting || reported) return
-    setReporting(true)
-    setReportError(null)
-    try {
-      await apiFetch(`/posts/${postId}/report`, { method: 'POST' })
-      setReported(true)
-    } catch (reportErrorValue) {
-      setReportError(errorMessage(reportErrorValue))
-    } finally {
-      setReporting(false)
     }
   }
 
@@ -128,10 +112,9 @@ export default function PostDetail() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={handleReport}
-                  disabled={reporting || reported}
+                  onClick={() => setReportOpen(true)}
                 >
-                  {reported ? 'Reported' : reporting ? 'Reporting…' : 'Report'}
+                  Report
                 </Button>
               )}
             </div>
@@ -140,12 +123,13 @@ export default function PostDetail() {
               {post.body}
             </p>
 
-            {reportError && (
-              <p className="text-xs font-medium text-google-red" role="alert">
-                {reportError}
-              </p>
-            )}
           </Card>
+
+          <ReportDialog
+            open={reportOpen}
+            postId={postId}
+            onClose={() => setReportOpen(false)}
+          />
 
           <Card className="flex flex-col gap-5 p-6 sm:p-8">
             <h2 className="text-base font-semibold text-gray-900">

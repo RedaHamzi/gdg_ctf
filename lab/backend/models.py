@@ -275,3 +275,96 @@ class UploadCredit(Base):
     last_reset_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
+
+
+CDN_DATA_MAX_LENGTH = 2000
+CDN_PREVIEW_LENGTH = 200
+BOT_VISIT_STATUSES = ("pending", "in_progress", "ok", "error", "timeout")
+BOT_VISIT_URL_MAX_LENGTH = 2000
+
+
+class CdnLog(Base):
+    """One widget telemetry beacon, stored for the signed-in dashboard.
+
+    Only the beacon payload and coarse request metadata are kept; no cookies or
+    headers beyond the user agent are copied into the row.
+    """
+
+    __tablename__ = "cdn_logs"
+    __table_args__ = (
+        CheckConstraint(
+            f"length(data) <= {CDN_DATA_MAX_LENGTH}",
+            name="ck_cdn_logs_data_length",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    data: Mapped[str] = mapped_column(Text, nullable=False)
+    requester_user_id: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, index=True
+    )
+    requester_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    def to_log_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "data_preview": self.data[:CDN_PREVIEW_LENGTH],
+            "requester_user_id": self.requester_user_id,
+            "created_at": isoformat_utc(self.created_at),
+        }
+
+
+Index("ix_cdn_logs_created_at_desc", CdnLog.created_at.desc())
+
+
+class BotVisit(Base):
+    """A report handed to the out-of-process visit worker.
+
+    The row is the queue: the worker claims the oldest pending entry and records
+    one of the terminal statuses when the visit ends.
+    """
+
+    __tablename__ = "bot_visits"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'in_progress', 'ok', 'error', 'timeout')",
+            name="ck_bot_visits_status",
+        ),
+        CheckConstraint(
+            f"length(url) BETWEEN 1 AND {BOT_VISIT_URL_MAX_LENGTH}",
+            name="ck_bot_visits_url_length",
+        ),
+        Index("ix_bot_visits_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    requester_user_id: Mapped[int] = mapped_column(
+        Integer, nullable=False, index=True
+    )
+    post_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", index=True
+    )
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "post_id": self.post_id,
+            "status": self.status,
+            "created_at": isoformat_utc(self.created_at),
+            "finished_at": (
+                isoformat_utc(self.finished_at) if self.finished_at else None
+            ),
+        }

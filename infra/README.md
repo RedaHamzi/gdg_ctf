@@ -5,6 +5,7 @@ Everything needed to expose the two local apps through one public origin.
 ```
 ngrok (HTTPS) -> Caddy :8080 -> panel :5000
                               -> lab   :5001   (/lab/*)
+                              -> lab   :5001   (cdn.* /_cdn/*)
 ```
 
 ## Prerequisites
@@ -26,6 +27,9 @@ Verify locally:
 - <http://localhost:8080/> → panel
 - <http://localhost:8080/lab/> → lab
 - <http://localhost:8080/healthz> → `{"status":"ok"}`
+- <http://cdn.localhost:8080/_cdn/widget.js> → widget bootstrap
+- <http://localhost:8080/_cdn/widget.js> → 404 from the panel (the widget
+  host is a separate origin on purpose)
 
 Expose it:
 
@@ -48,6 +52,9 @@ Use a reserved domain if available:
   and future `/api/*` routes.
 - No CORS middleware exists. Both frontends call their own origin, so cookies
   remain first-party.
+- `cdn.localhost:8080` is a second site block that serves only `/_cdn/*` from
+  the lab. It exists so widget code has a distinct origin from the app; do not
+  proxy the rest of the lab there.
 
 ## Pre-event database reset (Phase 2 schema)
 
@@ -92,6 +99,100 @@ and every query stays inside `lab\backend\app.db`.
   the row atomically; the full reset/race behaviour lands in Phase 5.
 - `/lab/uploads/<filename>` requires a valid JWT, like the rest of the lab.
 
+## Widget host (Phase 7)
+
+`cdn.localhost` resolves to loopback in Chromium and Firefox by design, so no
+hosts entry is normally needed. If <http://cdn.localhost:8080/_cdn/widget.js>
+does not load, add this line to `C:\Windows\System32\drivers\etc\hosts` as
+Administrator:
+
+```
+127.0.0.1 cdn.localhost
+```
+
+The lab puts its configured origin in the response policy (`CDN_ORIGIN`, default
+`http://cdn.localhost:8080`), and the lab SPA bakes `VITE_CDN_ORIGIN` into a
+`<meta name="cdn-origin">` tag at build time. Both must name the same origin, or
+the browser will refuse to load the widget.
+
+### Public hostnames (event day)
+
+A public deployment needs **two** browser-facing origins. Add the public CDN
+name to the second site block, for example:
+
+```caddyfile
+http://cdn.localhost:8080, http://cdn.example.com:8080 {
+	...
+}
+```
+
+The explicit `http://` scheme is required: a hostname-only site address makes
+Caddy infer TLS, which breaks the plain-HTTP reverse proxy behind the tunnel.
+
+Then set, in the lab and at the lab frontend build:
+
+```dotenv
+CDN_ORIGIN=https://cdn.example.com
+VITE_CDN_ORIGIN=https://cdn.example.com
+```
+
+Use the exact browser-facing scheme/host/port; no trailing slash or path. A
+Cloudflare Tunnel can publish several hostnames for one tunnel — point both
+`app.example.com` and `cdn.example.com` at `http://localhost:8080`. ngrok's free
+plan allows a single endpoint, so two hostnames normally require a paid plan.
+Without a separate public widget origin the widget cannot be loaded by remote
+players.
+
+## Admin review bot (Phase 7)
+
+`bot/main.py` is a separate polling worker. It claims one queued report at a
+time from `GET /lab/api/bot/next-visit` using the shared `X-Bot-Secret`, opens
+the URL in a fresh headless Chromium context, installs the synthetic admin
+session, waits three seconds, and posts the terminal status back. It never opens
+a URL outside the loopback/lab host allowlist, enforces the configured lab
+scheme and port, rejects dot segments, installs the admin cookie for the
+visit URL's own origin (so `localhost` and `127.0.0.1` both work), never reuses
+a browser context between visits, and never logs the session payload.
+
+```powershell
+cd bot
+py -3 -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+playwright install chromium
+Copy-Item .env.example .env
+# edit .env, then:
+python main.py
+```
+
+Run it from `bot/` so `python-dotenv` finds `bot/.env`. Environment:
+
+| Variable | Purpose |
+| --- | --- |
+| `LAB_BASE_URL` | Origin the worker browses (`http://localhost:8080` behind Caddy). |
+| `BOT_SECRET` | **Must equal** the lab's `BOT_SECRET` (32+ chars). Missing/wrong secret makes `/lab/api/bot/*` answer 404. |
+| `JWT_SECRET` | **Must equal** the panel/lab `JWT_SECRET`; the worker mints its own short-lived admin JWT. |
+| `ADMIN_USER_ID` | Positive panel user id placed in the JWT `sub` (use the dedicated admin account). |
+| `ADMIN_USERNAME` | JWT `username` claim; must match `[a-z0-9_]{3,20}` (default `admin`). |
+| `SESSION_COOKIE_NAME` | Must match the lab's cookie name (default `gdg_ctf`). |
+| `BOT_POLL_INTERVAL` | Idle poll interval in seconds (default 2). |
+| `BOT_VISIT_TIMEOUT_MS` | Navigation timeout per visit (default 15000). |
+
+Operational notes:
+
+- The worker is the only component that knows `BOT_SECRET`; it is never sent to
+  a browser.
+- One worker is enough. Several may run: the queue claim is an atomic
+  conditional `UPDATE`, so no report is visited twice.
+- If the process is killed after claiming a visit, that row stays
+  `in_progress`. Reset it with
+  `UPDATE bot_visits SET status='pending' WHERE status='in_progress';` (SQLite)
+  before restarting, or submit a new report.
+- The bot uses the same `CDN_ORIGIN` as the lab: for public deployments it must
+  be able to resolve and reach the public widget hostname.
+- Logs contain visit ids and terminal statuses only; the session payload and URL
+  query string are never printed.
+
 ## Notes
 
 - `COOKIE_SECURE=true` must be set for both backends when serving over ngrok
@@ -99,8 +200,8 @@ and every query stays inside `lab\backend\app.db`.
   Production now **refuses to boot** with `COOKIE_SECURE=false`.
 - Caddy listens on plain HTTP `:8080`; ngrok terminates TLS. Do not expose
   `:5000`/`:5001` publicly.
-- Caddy adds baseline security headers. CSP is deliberately left to the hard
-  XSS challenge phase.
+- Caddy adds baseline security headers. The lab also sets its own source policy
+  on every response (`lab/backend/csp.py`); the panel deliberately does not.
 - If ngrok shows 502, one of the backends is down or not listening on
   `127.0.0.1`. Check `/healthz` on the backend port first.
 - `admin off` disables the Caddy admin API; use `caddy validate --config
@@ -128,6 +229,9 @@ Production environment (both apps):
 - `JWT_SECRET` **must be identical** on panel and lab: the lab verifies
   panel-issued JWTs locally and never queries the panel database
 - `JWT_EXPIRES_DAYS=7` (panel issues, lab honours `exp`)
+- `CDN_ORIGIN=https://<public-widget-host>` (exact browser-facing origin)
+- `BOT_SECRET` (32+ chars, **must equal** the bot's `BOT_SECRET`; the lab
+  refuses to boot in production without it)
 - `DATABASE_URL=sqlite:///./app.db` (relative SQLite paths are anchored to each
   backend directory, so the files are `panel/backend/app.db` and
   `lab/backend/app.db`)
@@ -142,6 +246,7 @@ take precedence. Never commit `.env` — only `.env.example`.
 | `JWT_SECRET` | **Must be identical** across panel and lab. | Signs panel-issued JWTs; the lab verifies them locally. Also keys the session-bound CSRF token. |
 | `FLAG_SECRET` | **Must be identical** across panel and lab. | HMAC key for per-user flag derivation. If it differs, the two apps compute different flags. |
 | `FLASK_SECRET_KEY` | Per-app; **may differ** between panel and lab. | Flask session signing key. |
+| `BOT_SECRET` | **Must be identical** across lab and bot; 32+ chars, required in production. | Authenticates the out-of-process review worker. |
 
 Common failure mode: swapping `FLAG_SECRET` and `FLASK_SECRET_KEY` between the
 two apps. Both boot successfully, but flags diverge silently. Run

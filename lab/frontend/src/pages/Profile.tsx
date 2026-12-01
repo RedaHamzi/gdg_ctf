@@ -158,9 +158,19 @@ export default function Profile() {
           </h1>
           {isSelf && <p className="mt-1 text-sm text-gray-600">This is you.</p>}
         </div>
-        <Link className="text-sm font-medium text-google-blue hover:underline" to="/">
-          ← Back to the feed
-        </Link>
+        <div className="flex items-center gap-4">
+          {isSelf && (
+            <Link
+              className="text-sm font-medium text-google-blue hover:underline"
+              to="/reports"
+            >
+              My reports
+            </Link>
+          )}
+          <Link className="text-sm font-medium text-google-blue hover:underline" to="/">
+            ← Back to the feed
+          </Link>
+        </div>
       </div>
 
       {loading && !profile && <p className="text-sm text-gray-500">Loading profile…</p>}
