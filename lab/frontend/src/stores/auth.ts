@@ -2,6 +2,7 @@ import { create } from 'zustand'
 
 import { ApiError, apiFetch, errorMessage } from '../lib/api'
 import { bootstrapState, clearState } from '../lib/lab_state'
+import { useExperimentalUploads } from './experimentalUploads'
 import { usePostDetail } from './postDetail'
 import { usePosts } from './posts'
 import { useProfile } from './profile'
@@ -100,6 +101,7 @@ export function resetLabUserStores(): void {
   useProfile.getState().reset()
   useProfileBio.getState().reset()
   useProfileContext.getState().reset()
+  useExperimentalUploads.getState().reset()
   useWorkspace.getState().reset()
   clearState()
 }

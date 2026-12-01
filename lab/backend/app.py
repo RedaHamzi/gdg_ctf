@@ -21,6 +21,7 @@ from extensions import db, limiter
 from routes.auth import auth_bp
 from routes.health import health_bp
 from routes.lab_context import lab_context_bp
+from routes.lab_experimental import lab_experimental_bp
 from routes.lab_init import lab_init_bp
 from routes.lab_state import lab_state_bp
 from routes.lab_workspace import lab_workspace_bp
@@ -209,6 +210,7 @@ def create_app(config_object: type[Config] = LabConfig) -> Flask:
     app.register_blueprint(lab_workspace_bp)
     app.register_blueprint(social_bp)
     app.register_blueprint(uploads_bp)
+    app.register_blueprint(lab_experimental_bp)
     register_selfcheck_cli(app)
 
     # The lab owns its upload directory; it is gitignored and safe to recreate.

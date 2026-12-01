@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
+import { ExperimentalUploader } from '../components/ExperimentalUploader'
 import { UserContextCache } from '../components/UserContextCache'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -288,6 +289,8 @@ export default function Profile() {
           {notice && <p className="text-sm font-medium text-google-green">{notice}</p>}
         </Card>
       )}
+
+      {isSelf && <ExperimentalUploader />}
 
       {isSelf && (
         <Card className="flex flex-col gap-3 p-6">

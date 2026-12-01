@@ -222,6 +222,41 @@ class ProfileBio(Base):
     )
 
 
+class ExperimentalUpload(Base):
+    """Metadata for files stored through the experimental upload path.
+
+    Kept separate from `avatar_uploads` so the profile page can show the two
+    paths independently and the standard uploader's bookkeeping is untouched.
+    """
+
+    __tablename__ = "experimental_uploads"
+    __table_args__ = (
+        CheckConstraint(
+            "size_bytes BETWEEN 1 AND 2097152", name="ck_experimental_uploads_size"
+        ),
+        Index("ix_experimental_uploads_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(120), nullable=False)
+    original_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "filename": self.filename,
+            "url": f"/lab/uploads/{self.filename}",
+            "original_name": self.original_name,
+            "size_bytes": self.size_bytes,
+            "created_at": isoformat_utc(self.created_at),
+        }
+
+
 class UploadCredit(Base):
     """Per-user upload allowance. Phase 5 owns resets and race hardening."""
 

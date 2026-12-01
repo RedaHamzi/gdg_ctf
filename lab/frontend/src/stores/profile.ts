@@ -47,6 +47,7 @@ interface ProfileState {
   error: string | null
   fetch: (username: string) => Promise<void>
   upload: (file: File) => Promise<void>
+  setCredits: (credits: number) => void
   reset: () => void
 }
 
@@ -100,6 +101,10 @@ export const useProfile = create<ProfileState>((set, get) => ({
       throw error
     }
   },
+
+  // The experimental uploader spends the same allowance; keep the visible
+  // counter in sync without refetching the whole profile.
+  setCredits: (credits) => set({ credits }),
 
   reset: () => {
     profileGeneration += 1
